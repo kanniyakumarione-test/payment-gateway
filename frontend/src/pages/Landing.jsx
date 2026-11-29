@@ -9,11 +9,16 @@ import Logo from '../components/Logo';
 import FlamesGame from '../components/FlamesGame';
 import { auth } from '../lib/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
+import { applyPageSeo } from '../lib/seo';
 
 const Landing = () => {
   const navigate = useNavigate();
   const [isMobile, setIsMobile] = useState(window.innerWidth < 900);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+
+  useEffect(() => {
+    applyPageSeo({ path: '/' });
+  }, []);
 
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth < 900);

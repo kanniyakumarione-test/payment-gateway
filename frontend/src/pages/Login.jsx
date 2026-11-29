@@ -6,12 +6,22 @@ import { auth, googleProvider } from '../lib/firebase';
 import { signInWithPopup, onAuthStateChanged } from 'firebase/auth';
 import { useToast } from '../context/useToast';
 import Logo from '../components/Logo';
+import { applyPageSeo } from '../lib/seo';
 
 const Login = () => {
   const navigate = useNavigate();
   const { showToast } = useToast();
   const [loading, setLoading] = useState(false);
   const [showTerms, setShowTerms] = useState(false);
+
+  useEffect(() => {
+    applyPageSeo({
+      title: 'Sign In | KKDesign Studio',
+      description: 'Sign in to KKDesign Studio to create and manage your digital invitations.',
+      path: '/login',
+      noindex: true
+    });
+  }, []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {

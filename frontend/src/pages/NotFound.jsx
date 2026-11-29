@@ -1,12 +1,22 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { Home, Gamepad2, X } from 'lucide-react';
 import Logo from '../components/Logo';
 import FlamesGame from '../components/FlamesGame';
+import { applyPageSeo } from '../lib/seo';
 
 const NotFound = () => {
   const [playGame, setPlayGame] = useState(false);
+
+  useEffect(() => {
+    applyPageSeo({
+      title: 'Page Not Found | KKDesign Studio',
+      description: 'The requested page could not be found.',
+      path: '/404',
+      noindex: true
+    });
+  }, []);
 
   return (
     <div style={{

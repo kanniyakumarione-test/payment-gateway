@@ -1,35 +1,105 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Clock, MapPin, User, Phone, Loader2, Share2, Eye, EyeOff, Lock } from 'lucide-react';
+import {
+  Clock, MapPin, User, Phone, Loader2, Share2,
+  Eye, EyeOff, Lock, Sparkles, CheckCircle2, Camera, ArrowRight, CalendarPlus
+} from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { applyInviteSeo } from '../lib/seo';
+import { parseEventDescription } from '../lib/eventMeta';
 
-
+const THEME_CONFIG = {
+  midnight: {
+    bg: '#09090b',
+    surface: 'rgba(24, 24, 27, 0.78)',
+    surfaceSolid: '#18181b',
+    text: '#fafafa',
+    muted: '#a1a1aa',
+    primary: '#818cf8',
+    accent: '#f472b6',
+    border: 'rgba(255, 255, 255, 0.1)',
+    inputBg: 'rgba(255, 255, 255, 0.05)',
+    glow: 'radial-gradient(ellipse 70% 50% at 80% 0%, rgba(129, 140, 248, 0.22), transparent), radial-gradient(ellipse 60% 45% at 15% 80%, rgba(244, 114, 182, 0.14), transparent)',
+    btnText: '#09090b',
+    btnBg: '#fafafa'
+  },
+  classic: {
+    bg: '#faf7f2',
+    surface: 'rgba(255, 255, 255, 0.88)',
+    surfaceSolid: '#ffffff',
+    text: '#141312',
+    muted: '#6b655e',
+    primary: '#b8860b',
+    accent: '#9f1239',
+    border: 'rgba(20, 19, 18, 0.09)',
+    inputBg: '#f6f2eb',
+    glow: 'radial-gradient(ellipse 70% 50% at 85% 0%, rgba(184, 134, 11, 0.14), transparent), radial-gradient(ellipse 55% 45% at 10% 80%, rgba(159, 18, 57, 0.08), transparent)',
+    btnText: '#faf7f2',
+    btnBg: '#141312'
+  },
+  floral: {
+    bg: '#fff5f7',
+    surface: 'rgba(255, 255, 255, 0.86)',
+    surfaceSolid: '#ffffff',
+    text: '#3b0a20',
+    muted: '#884d67',
+    primary: '#db2777',
+    accent: '#be185d',
+    border: 'rgba(219, 39, 119, 0.14)',
+    inputBg: '#fff0f3',
+    glow: 'radial-gradient(ellipse 70% 50% at 80% 0%, rgba(244, 114, 182, 0.2), transparent), radial-gradient(ellipse 55% 45% at 15% 80%, rgba(251, 191, 36, 0.12), transparent)',
+    btnText: '#ffffff',
+    btnBg: '#be185d'
+  },
+  minimal: {
+    bg: '#f6f7f9',
+    surface: 'rgba(255, 255, 255, 0.92)',
+    surfaceSolid: '#ffffff',
+    text: '#09090b',
+    muted: '#71717a',
+    primary: '#09090b',
+    accent: '#6366f1',
+    border: 'rgba(9, 9, 11, 0.08)',
+    inputBg: '#f4f4f5',
+    glow: 'radial-gradient(ellipse 70% 50% at 80% 0%, rgba(99, 102, 241, 0.1), transparent)',
+    btnText: '#fafafa',
+    btnBg: '#09090b'
+  }
+};
 
 const EventPreview = () => {
   const { id } = useParams();
   const [event, setEvent] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [isUnlocked, setIsUnlocked] = useState(() => {
-    return localStorage.getItem(`unlocked_${id}`) === 'true';
-  });
+  const [isUnlocked, setIsUnlocked] = useState(() => localStorage.getItem(`unlocked_${id}`) === 'true');
   const [passwordInput, setPasswordInput] = useState('');
   const [passwordError, setPasswordError] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [timeLeft, setTimeLeft] = useState(null);
-  const [rsvpData, setRsvpData] = useState({ guest_name: '', guest_count: 1, status: 'attending', dietary_restrictions: 'None', guest_message: '' });
+  const [rsvpData, setRsvpData] = useState({
+    guest_name: '',
+    guest_count: 1,
+    status: 'attending',
+    dietary_restrictions: '',
+    guest_message: ''
+  });
   const [rsvpLoading, setRsvpLoading] = useState(false);
   const [rsvpSuccess, setRsvpSuccess] = useState(false);
-  const [isOpening, setIsOpening] = useState(false); // Envelope opening sequence
-  const [isOpened, setIsOpened] = useState(false); // Main content revealed
-  
-  // Gallery States
+  const [isOpened, setIsOpened] = useState(false);
+
   const [photos, setPhotos] = useState([]);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploaderName, setUploaderName] = useState('');
-  
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+
   const containerRef = useRef(null);
+
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     const fetchEvent = async () => {
@@ -44,16 +114,14 @@ const EventPreview = () => {
         setEvent(data);
         if (!data.password) setIsUnlocked(true);
 
-        // Fetch Gallery Photos
         const { data: photoData } = await supabase
           .from('event_photos')
           .select('*')
           .eq('event_id', id)
           .eq('approved', true)
           .order('created_at', { ascending: false });
-        
-        if (photoData) setPhotos(photoData);
 
+        if (photoData) setPhotos(photoData);
       } catch (err) {
         console.error('Error:', err);
       } finally {
@@ -71,54 +139,45 @@ const EventPreview = () => {
 
   useEffect(() => {
     if (!event) return;
-    
+
     const targetDate = new Date(`${event.event_date}T${event.event_time || '00:00'}`).getTime();
-    if (Number.isNaN(targetDate)) {
-      return;
-    }
+    if (Number.isNaN(targetDate)) return;
 
-    const interval = setInterval(() => {
-      const now = new Date().getTime();
-      const distance = targetDate - now;
-
+    const updateTimer = () => {
+      const distance = targetDate - Date.now();
       if (distance < 0) {
-        clearInterval(interval);
-        setTimeLeft(null); // Event has started
-        return;
+        setTimeLeft(null);
+        return false;
       }
-
       setTimeLeft({
         days: Math.floor(distance / (1000 * 60 * 60 * 24)),
         hours: Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60)),
         minutes: Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60)),
         seconds: Math.floor((distance % (1000 * 60)) / 1000)
       });
+      return true;
+    };
+
+    if (!updateTimer()) return;
+    const interval = setInterval(() => {
+      if (!updateTimer()) clearInterval(interval);
     }, 1000);
 
     return () => clearInterval(interval);
   }, [event]);
 
-  useEffect(() => {
-    if (isOpening) {
-      const timer = setTimeout(() => {
-        setIsOpened(true);
-      }, 2000); // 2 seconds for envelope to fully open and letter to rise before fading screen
-      return () => clearTimeout(timer);
-    }
-  }, [isOpening]);
-
   const compressImage = (file, maxKb = 100) => {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.readAsDataURL(file);
-      reader.onload = (event) => {
+      reader.onload = (ev) => {
         const img = new Image();
-        img.src = event.target.result;
+        img.src = ev.target.result;
         img.onload = async () => {
           const canvas = document.createElement('canvas');
           let width = img.width;
           let height = img.height;
-          const MAX_WIDTH = 800; // Limit width to 800px for smaller file sizes
+          const MAX_WIDTH = 800;
 
           if (width > MAX_WIDTH) {
             height = Math.round((height * MAX_WIDTH) / width);
@@ -129,16 +188,13 @@ const EventPreview = () => {
           canvas.height = height;
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, 0, 0, width, height);
-          
+
           let quality = 0.8;
-          let blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', quality));
-          
-          // Iteratively reduce quality until blob is under maxKb (100KB)
+          let blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', quality));
           while (blob.size > maxKb * 1024 && quality > 0.1) {
             quality -= 0.1;
-            blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', quality));
+            blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', quality));
           }
-          
           resolve(blob);
         };
         img.onerror = (err) => reject(err);
@@ -153,7 +209,7 @@ const EventPreview = () => {
     if (!file) return;
 
     if (!uploaderName.trim()) {
-      alert("Please enter your name before uploading a photo so the host knows who to thank!");
+      alert('Please enter your name before uploading a photo so the host knows who to thank!');
       return;
     }
 
@@ -173,10 +229,7 @@ const EventPreview = () => {
 
     setUploadingPhoto(true);
     try {
-      // 1. Compress the image before uploading
       const compressedBlob = await compressImage(file);
-
-      // 2. Upload to Cloudinary
       const data = new FormData();
       data.append('file', compressedBlob, 'guest_memory.jpg');
       data.append('upload_preset', UPLOAD_PRESET);
@@ -185,45 +238,47 @@ const EventPreview = () => {
         method: 'POST',
         body: data
       });
-      
-      const result = await res.json();
-      if (!result.secure_url) throw new Error('Upload failed');
 
-      const newPhoto = {
-        event_id: id,
-        image_url: result.secure_url,
-        uploaded_by_name: uploaderName,
-        approved: false
-      };
+      const result = await res.json();
+      if (!res.ok || !result.secure_url) throw new Error(result.error?.message || 'Upload failed');
 
       const { error } = await supabase
         .from('event_photos')
-        .insert([newPhoto])
+        .insert([{
+          event_id: id,
+          image_url: result.secure_url,
+          uploaded_by_name: uploaderName,
+          approved: false
+        }])
         .select();
 
       if (error) throw error;
       alert('Photo uploaded and sent for host approval.');
     } catch {
-      alert("Failed to upload photo. Please try again.");
+      alert('Failed to upload photo. Please try again.');
     } finally {
       setUploadingPhoto(false);
     }
   };
 
-  if (loading) return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0a0a0a' }}>
-      <Loader2 className="animate-spin" size={48} color="#6366f1" />
-    </div>
-  );
-
-  if (!event) return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0a0a0a', color: 'white', textAlign: 'center', padding: '2rem' }}>
-      <div>
-        <h2 style={{ fontSize: '2.5rem', fontWeight: 900, marginBottom: '1rem', fontFamily: 'Outfit' }}>Invitation Not Found</h2>
-        <p style={{ color: '#64748b' }}>The link might be broken or incorrect.</p>
+  if (loading) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#09090b' }}>
+        <Loader2 className="animate-spin" size={40} color="#818cf8" />
       </div>
-    </div>
-  );
+    );
+  }
+
+  if (!event) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#09090b', color: '#fafafa', textAlign: 'center', padding: '2rem' }}>
+        <div>
+          <h2 style={{ fontSize: '2.25rem', fontWeight: 800, marginBottom: '0.65rem' }}>Invitation Not Found</h2>
+          <p style={{ color: '#a1a1aa' }}>This invitation link may be incorrect or removed.</p>
+        </div>
+      </div>
+    );
+  }
 
   const isEventExpired = (() => {
     if (!event.expiry_date) return false;
@@ -235,299 +290,81 @@ const EventPreview = () => {
 
   if (isEventExpired) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0a0a0a', color: 'white', textAlign: 'center', padding: '2rem' }}>
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#09090b', color: '#fafafa', textAlign: 'center', padding: '2rem' }}>
         <div>
-          <div style={{ fontSize: '4rem', marginBottom: '1rem' }}>⌛</div>
-          <h2 style={{ fontSize: '2.5rem', fontWeight: 900, marginBottom: '1rem', fontFamily: 'Outfit' }}>Invitation Expired</h2>
-          <p style={{ color: '#64748b' }}>This celebration link is no longer active.</p>
+          <h2 style={{ fontSize: '2.25rem', fontWeight: 800, marginBottom: '0.65rem' }}>Invitation Expired</h2>
+          <p style={{ color: '#a1a1aa' }}>This celebration link is no longer active.</p>
         </div>
       </div>
     );
   }
 
   const isWedding = event.type === 'Wedding';
-  const theme = event.theme || 'midnight';
-  
-  // Theme Configuration
-  const themeConfig = {
-    midnight: {
-      bg: '#0a0a0a',
-      text: '#ffffff',
-      primary: isWedding ? '#ff6b6b' : '#6366f1',
-      accent: isWedding ? '#ffd700' : '#a855f7',
-      glass: 'rgba(255,255,255,0.03)',
-      glassBorder: 'rgba(255,255,255,0.1)',
-      inputBg: 'rgba(0,0,0,0.5)',
-      inputText: '#ffffff'
-    },
-    classic: {
-      bg: '#fdfbf7',
-      text: '#1a1a1a',
-      primary: isWedding ? '#d4af37' : '#1e3a8a',
-      accent: isWedding ? '#b8860b' : '#3b82f6',
-      glass: 'rgba(255,255,255,0.7)',
-      glassBorder: 'rgba(0,0,0,0.05)',
-      inputBg: 'rgba(255,255,255,0.8)',
-      inputText: '#1a1a1a'
-    },
-    floral: {
-      bg: '#fff0f5',
-      text: '#4a0e2e',
-      primary: '#ff69b4',
-      accent: '#ff1493',
-      glass: 'rgba(255,255,255,0.6)',
-      glassBorder: 'rgba(255,105,180,0.2)',
-      inputBg: 'rgba(255,255,255,0.9)',
-      inputText: '#4a0e2e'
-    },
-    minimal: {
-      bg: '#ffffff',
-      text: '#000000',
-      primary: '#000000',
-      accent: '#666666',
-      glass: 'rgba(240,240,240,0.8)',
-      glassBorder: 'rgba(0,0,0,0.1)',
-      inputBg: '#f8f8f8',
-      inputText: '#000000'
+  const themeKey = event.theme || 'midnight';
+  const currentTheme = THEME_CONFIG[themeKey] || THEME_CONFIG.midnight;
+
+  const {
+    description: eventDescription,
+    profileImage: eventProfileImage,
+    schedule: eventSchedule
+  } = parseEventDescription(event?.description || '');
+
+  const getGoogleCalendarUrl = () => {
+    try {
+      const start = new Date(`${event.event_date}T${event.event_time || '12:00'}`);
+      if (Number.isNaN(start.getTime())) return '';
+      const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
+      const fmt = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+      const params = new URLSearchParams({
+        action: 'TEMPLATE',
+        text: event.title || 'Event Invitation',
+        dates: `${fmt(start)}/${fmt(end)}`,
+        details: eventDescription || `Hosted by ${event.host_name || 'KKDesign'}`,
+        location: (event.venue || '').split(' | @')[0]
+      });
+      return `https://calendar.google.com/calendar/render?${params.toString()}`;
+    } catch {
+      return '';
     }
   };
 
-  const currentTheme = themeConfig[theme] || themeConfig.midnight;
-  const primaryColor = currentTheme.primary;
-  const accentColor = currentTheme.accent;
-
-  // Extract description and secondary profile image
-  let eventDescription = event?.description || '';
-  let eventProfileImage = '';
-  if (eventDescription.includes(' ||event_profile_image:')) {
-    const parts = eventDescription.split(' ||event_profile_image:');
-    eventDescription = parts[0];
-    eventProfileImage = parts[1];
-  }
-
-  if (event.password && !isUnlocked) {
-    return (
-      <div style={{ 
-        minHeight: '100vh', 
-        display: 'flex', 
-        alignItems: 'center', 
-        justifyContent: 'center', 
-        background: currentTheme.bg, 
-        color: currentTheme.text, 
-        padding: '2rem',
-        position: 'relative',
-        overflow: 'hidden',
-        fontFamily: 'Inter, sans-serif'
-      }}>
-        {/* Ambient Glow Blobs matching current theme */}
-        <div style={{
-          position: 'absolute',
-          top: '-10%',
-          right: '-10%',
-          width: '500px',
-          height: '500px',
-          background: `radial-gradient(circle, ${primaryColor}15 0%, ${accentColor}05 50%, rgba(255,255,255,0) 100%)`,
-          zIndex: 0,
-          pointerEvents: 'none'
-        }} />
-        <div style={{
-          position: 'absolute',
-          bottom: '-10%',
-          left: '-10%',
-          width: '500px',
-          height: '500px',
-          background: `radial-gradient(circle, ${accentColor}10 0%, rgba(255,255,255,0) 70%)`,
-          zIndex: 0,
-          pointerEvents: 'none'
-        }} />
-
-        {/* Main Glass Lock Card */}
-        <motion.div 
-          initial={{ opacity: 0, y: 30, scale: 0.95 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.8, cubicBezier: [0.16, 1, 0.3, 1] }}
-          style={{ 
-            background: theme === 'midnight' ? 'rgba(255, 255, 255, 0.03)' : currentTheme.glass, 
-            backdropFilter: 'blur(30px)', 
-            padding: '4rem 3rem', 
-            borderRadius: '2.5rem', 
-            border: `1px solid ${currentTheme.glassBorder}`, 
-            textAlign: 'center', 
-            maxWidth: '440px', 
-            width: '100%', 
-            zIndex: 10,
-            boxShadow: theme === 'midnight' 
-              ? '0 50px 100px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.08)' 
-              : '0 30px 60px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255,255,255,0.5)',
-            position: 'relative'
-          }}
-        >
-          {/* Double-Glassmorphic Animated Lock Icon */}
-          <motion.div 
-            whileHover={{ scale: 1.08, rotate: 5 }}
-            transition={{ type: 'spring', stiffness: 400, damping: 15 }}
-            style={{ 
-              width: '76px', 
-              height: '76px', 
-              background: 'linear-gradient(135deg, ' + primaryColor + '15 0%, ' + accentColor + '08 100%)', 
-              border: `1px solid ${primaryColor}25`,
-              borderRadius: '24px', 
-              display: 'flex', 
-              alignItems: 'center', 
-              justifyContent: 'center', 
-              margin: '0 auto 2.5rem',
-              boxShadow: `0 15px 30px ${primaryColor}08`
-            }}
-          >
-            <Lock size={28} color={primaryColor} />
-          </motion.div>
-
-          {/* Heading */}
-          <h2 style={{ 
-            fontSize: '2rem', 
-            fontWeight: 900, 
-            marginBottom: '0.75rem', 
-            fontFamily: 'Outfit, sans-serif',
-            letterSpacing: '-0.02em',
-            color: currentTheme.text
-          }}>
-            Private Event
-          </h2>
-          
-          {/* Subtitle */}
-          <p style={{ 
-            color: theme === 'midnight' ? '#94a3b8' : '#64748b', 
-            marginBottom: '2.5rem', 
-            fontSize: '0.95rem',
-            lineHeight: '1.5',
-            fontWeight: 500
-          }}>
-            Please enter the password to view this invitation.
-          </p>
-          
-          {/* Password Entry Form */}
-          <form onSubmit={(e) => {
-            e.preventDefault();
-            if (passwordInput === event.password) {
-              setIsUnlocked(true);
-              localStorage.setItem(`unlocked_${id}`, 'true');
-            } else {
-              setPasswordError(true);
-            }
-          }}>
-            <motion.div 
-              animate={passwordError ? { x: [-10, 10, -10, 10, -5, 5, 0] } : {}}
-              transition={{ duration: 0.5 }}
-              style={{ position: 'relative', width: '100%', marginBottom: '1.25rem' }}
-            >
-              <input 
-                type={showPassword ? "text" : "password"} 
-                placeholder="Enter Password" 
-                value={passwordInput}
-                onChange={(e) => { setPasswordInput(e.target.value); setPasswordError(false); }}
-                style={{ 
-                  width: '100%', 
-                  padding: '1.1rem 1.5rem', 
-                  borderRadius: '1.25rem', 
-                  border: `2px solid ${passwordError ? '#ef4444' : currentTheme.glassBorder}`, 
-                  background: currentTheme.inputBg, 
-                  color: currentTheme.inputText, 
-                  outline: 'none', 
-                  textAlign: 'center', 
-                  fontSize: '1.05rem', 
-                  letterSpacing: '0.15em',
-                  fontWeight: 600,
-                  transition: 'border-color 0.2s ease, box-shadow 0.2s ease',
-                  boxShadow: passwordError ? '0 0 15px rgba(239, 68, 68, 0.1)' : 'none'
-                }}
-                onFocus={(e) => {
-                  if (!passwordError) {
-                    e.target.style.borderColor = primaryColor;
-                    e.target.style.boxShadow = `0 0 15px ${primaryColor}15`;
-                  }
-                }}
-                onBlur={(e) => {
-                  if (!passwordError) {
-                    e.target.style.borderColor = currentTheme.glassBorder;
-                    e.target.style.boxShadow = 'none';
-                  }
-                }}
-              />
-              <button 
-                type="button" 
-                onClick={() => setShowPassword(!showPassword)}
-                style={{ 
-                  position: 'absolute', 
-                  right: '1.25rem', 
-                  top: '50%', 
-                  transform: 'translateY(-50%)', 
-                  background: 'none', 
-                  border: 'none', 
-                  color: currentTheme.inputText, 
-                  opacity: 0.5, 
-                  cursor: 'pointer', 
-                  display: 'flex', 
-                  alignItems: 'center',
-                  transition: 'opacity 0.2s ease'
-                }}
-                onMouseOver={(e) => e.currentTarget.style.opacity = 0.8}
-                onMouseOut={(e) => e.currentTarget.style.opacity = 0.5}
-              >
-                {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
-              </button>
-            </motion.div>
-            
-            {passwordError && (
-              <motion.p 
-                initial={{ opacity: 0, y: -5 }}
-                animate={{ opacity: 1, y: 0 }}
-                style={{ 
-                  color: '#ef4444', 
-                  fontSize: '0.85rem', 
-                  marginBottom: '1.25rem', 
-                  fontWeight: 700,
-                  letterSpacing: '-0.01em'
-                }}
-              >
-                Incorrect password. Please try again.
-              </motion.p>
-            )}
-
-            {/* Glowing Action Button */}
-            <motion.button 
-              type="submit" 
-              whileHover={{ 
-                scale: 1.02, 
-                boxShadow: `0 15px 30px ${primaryColor}30` 
-              }}
-              whileTap={{ scale: 0.98 }}
-              style={{ 
-                width: '100%', 
-                padding: '1.1rem 1.5rem', 
-                background: `linear-gradient(135deg, ${primaryColor} 0%, ${accentColor} 100%)`, 
-                color: 'white', 
-                border: 'none', 
-                borderRadius: '1.25rem', 
-                fontWeight: 800, 
-                cursor: 'pointer', 
-                fontSize: '1.05rem',
-                boxShadow: '0 4px 15px rgba(0, 0, 0, 0.05)',
-                transition: 'box-shadow 0.2s ease'
-              }}
-            >
-              Unlock Invitation
-            </motion.button>
-          </form>
-        </motion.div>
-      </div>
-    );
-  }
+  const handleDownloadIcs = () => {
+    const start = new Date(`${event.event_date}T${event.event_time || '12:00'}`);
+    if (Number.isNaN(start.getTime())) return;
+    const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
+    const fmt = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+    const cleanVenue = (event.venue || '').split(' | @')[0].replace(/\n/g, ' ');
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//KKDesign Studio//Event Invitation//EN',
+      'BEGIN:VEVENT',
+      `UID:${id}@kkdesign`,
+      `DTSTAMP:${fmt(new Date())}`,
+      `DTSTART:${fmt(start)}`,
+      `DTEND:${fmt(end)}`,
+      `SUMMARY:${(event.title || 'Event').replace(/[\r\n]/g, ' ')}`,
+      `DESCRIPTION:${(eventDescription || '').replace(/[\r\n]/g, ' ')}`,
+      `LOCATION:${cleanVenue}`,
+      'END:VEVENT',
+      'END:VCALENDAR'
+    ].join('\r\n');
+    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${(event.title || 'event').replace(/[^a-z0-9]/gi, '_')}.ics`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
 
   const formatTime = (timeStr) => {
     if (!timeStr) return '';
     try {
       const [hours, minutes] = timeStr.split(':');
-      const h = parseInt(hours);
+      const h = parseInt(hours, 10);
       const ampm = h >= 12 ? 'PM' : 'AM';
       const displayHours = h % 12 || 12;
       return `${displayHours}:${minutes} ${ampm}`;
@@ -537,12 +374,12 @@ const EventPreview = () => {
   };
 
   const getVenueDetails = (venueStr) => {
-    if (!venueStr) return { address: '', mapUrl: '' };
+    if (!venueStr) return { address: 'Venue to be announced', mapUrl: '' };
     if (venueStr.includes(' | @')) {
       const [address, coords] = venueStr.split(' | @');
-      return { 
-        address, 
-        mapUrl: `https://www.google.com/maps/dir/?api=1&destination=${coords}` 
+      return {
+        address,
+        mapUrl: `https://www.google.com/maps/dir/?api=1&destination=${coords}`
       };
     }
     return {
@@ -551,515 +388,988 @@ const EventPreview = () => {
     };
   };
 
-  const venueInfo = event ? getVenueDetails(event.venue) : { address: '', mapUrl: '' };
+  const venueInfo = getVenueDetails(event.venue);
+  const formattedDate = new Date(event.event_date).toLocaleDateString(undefined, {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric'
+  });
 
-  return (
-    <div ref={containerRef} style={{ background: currentTheme.bg, color: currentTheme.text, overflowX: 'hidden', overflowY: isOpened ? 'auto' : 'hidden', height: isOpened ? 'auto' : '100vh', perspective: '2000px', minHeight: '100vh', scrollBehavior: 'smooth' }}>
-      
+  if (event.password && !isUnlocked) {
+    return (
+      <div style={{
+        minHeight: '100vh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: currentTheme.bg,
+        color: currentTheme.text,
+        padding: '1.5rem',
+        position: 'relative',
+        overflow: 'hidden'
+      }}>
+        <div style={{ position: 'absolute', inset: 0, background: currentTheme.glow, pointerEvents: 'none' }} />
 
+        <motion.div
+          initial={{ opacity: 0, y: 20, scale: 0.97 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          style={{
+            background: currentTheme.surface,
+            backdropFilter: 'blur(24px)',
+            padding: isMobile ? '2.25rem 1.5rem' : '3rem 2.5rem',
+            borderRadius: '1.75rem',
+            border: `1px solid ${currentTheme.border}`,
+            textAlign: 'center',
+            maxWidth: '420px',
+            width: '100%',
+            position: 'relative',
+            zIndex: 1,
+            boxShadow: '0 24px 60px rgba(0, 0, 0, 0.14)'
+          }}
+        >
+          <div style={{
+            width: '60px',
+            height: '60px',
+            borderRadius: '18px',
+            background: `${currentTheme.primary}18`,
+            border: `1px solid ${currentTheme.primary}30`,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            margin: '0 auto 1.5rem'
+          }}>
+            <Lock size={24} color={currentTheme.primary} />
+          </div>
 
-      {/* DIGITAL FROST REVEAL OVERLAY */}
-      <AnimatePresence onExitComplete={() => setIsOpened(true)}>
-        {!isOpening && (
-          <motion.div
-            key="digital-frost"
-            exit={{ opacity: 0, scale: 1.1, backdropFilter: 'blur(0px)' }}
-            transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1] }}
-            style={{ 
-              position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', 
-              background: `rgba(0,0,0,0.6)`, backdropFilter: 'blur(30px)' 
-            }}
-          >
-            <motion.div 
-              initial={{ y: 50, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: -50, opacity: 0, scale: 0.9 }}
-              transition={{ duration: 0.8, ease: "easeOut" }}
-              style={{ 
-                background: 'linear-gradient(135deg, rgba(255,255,255,0.1), rgba(255,255,255,0.03))', 
-                border: '1px solid rgba(255,255,255,0.15)',
-                borderRadius: '24px', padding: '4rem 3rem', textAlign: 'center',
-                boxShadow: '0 30px 60px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.2)',
-                maxWidth: '500px', width: '90%',
-                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2.5rem'
+          <h2 style={{ fontSize: '1.85rem', fontWeight: 800, marginBottom: '0.5rem' }}>Private Invitation</h2>
+          <p style={{ color: currentTheme.muted, fontSize: '0.92rem', marginBottom: '1.75rem' }}>
+            Enter the event passcode to unlock this invitation.
+          </p>
+
+          <form onSubmit={(e) => {
+            e.preventDefault();
+            if (passwordInput === event.password) {
+              setIsUnlocked(true);
+              localStorage.setItem(`unlocked_${id}`, 'true');
+            } else {
+              setPasswordError(true);
+            }
+          }}>
+            <motion.div
+              animate={passwordError ? { x: [-8, 8, -8, 8, 0] } : {}}
+              transition={{ duration: 0.4 }}
+              style={{ position: 'relative', marginBottom: '1rem' }}
+            >
+              <input
+                type={showPassword ? 'text' : 'password'}
+                placeholder="Enter Passcode"
+                value={passwordInput}
+                onChange={(e) => { setPasswordInput(e.target.value); setPasswordError(false); }}
+                style={{
+                  width: '100%',
+                  padding: '0.95rem 3rem 0.95rem 1.15rem',
+                  borderRadius: '0.95rem',
+                  border: `1.5px solid ${passwordError ? '#e11d48' : currentTheme.border}`,
+                  background: currentTheme.inputBg,
+                  color: currentTheme.text,
+                  outline: 'none',
+                  textAlign: 'center',
+                  fontSize: '1rem',
+                  letterSpacing: '0.12em',
+                  fontWeight: 600
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                style={{
+                  position: 'absolute',
+                  right: '0.95rem',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  background: 'none',
+                  border: 'none',
+                  color: currentTheme.muted,
+                  cursor: 'pointer',
+                  display: 'flex'
+                }}
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </motion.div>
+
+            {passwordError && (
+              <p style={{ color: '#e11d48', fontSize: '0.82rem', fontWeight: 600, marginBottom: '1rem' }}>
+                Incorrect passcode. Please try again.
+              </p>
+            )}
+
+            <button
+              type="submit"
+              style={{
+                width: '100%',
+                padding: '0.95rem',
+                borderRadius: '0.95rem',
+                border: 'none',
+                background: currentTheme.btnBg,
+                color: currentTheme.btnText,
+                fontWeight: 700,
+                fontSize: '0.95rem',
+                cursor: 'pointer'
               }}
             >
-               <div>
-                 <div style={{ fontSize: '0.875rem', color: '#cbd5e1', textTransform: 'uppercase', letterSpacing: '0.4em', marginBottom: '1rem', fontWeight: 600 }}>Exclusive Invitation</div>
-                 <h2 style={{ fontSize: '2.5rem', color: '#ffffff', fontFamily: 'Playfair Display, serif', fontWeight: 900, lineHeight: 1.2 }}>{event.title}</h2>
-               </div>
+              Unlock Invitation
+            </button>
+          </form>
+        </motion.div>
+      </div>
+    );
+  }
 
-               <motion.button 
-                 onClick={() => setIsOpening(true)}
-                 whileHover={{ scale: 1.05, background: 'rgba(255,255,255,0.2)' }}
-                 whileTap={{ scale: 0.95 }}
-                 style={{ 
-                   padding: '1rem 3rem', borderRadius: '100px', 
-                   background: 'rgba(255,255,255,0.1)', 
-                   border: '1px solid rgba(255,255,255,0.3)', 
-                   color: '#ffffff', fontWeight: 700, letterSpacing: '0.1em', cursor: 'pointer', 
-                   outline: 'none', transition: 'background 0.3s ease',
-                   boxShadow: '0 10px 20px rgba(0,0,0,0.2)'
-                 }}
-               >
-                 ENTER
-               </motion.button>
+  return (
+    <div
+      ref={containerRef}
+      style={{
+        background: currentTheme.bg,
+        color: currentTheme.text,
+        minHeight: '100vh',
+        overflowX: 'hidden',
+        position: 'relative'
+      }}
+    >
+      {/* Ambient Themed Glow */}
+      <div style={{ position: 'fixed', inset: 0, background: currentTheme.glow, pointerEvents: 'none', zIndex: 0 }} />
+
+      {/* CURATED INVITATION COVER OVERLAY */}
+      <AnimatePresence>
+        {!isOpened && (
+          <motion.div
+            key="invite-cover"
+            exit={{ opacity: 0, y: -24 }}
+            transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 9999,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '1.25rem',
+              background: currentTheme.bg
+            }}
+          >
+            <div style={{ position: 'absolute', inset: 0, background: currentTheme.glow, pointerEvents: 'none' }} />
+
+            <motion.div
+              initial={{ opacity: 0, y: 20, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.55 }}
+              style={{
+                position: 'relative',
+                width: '100%',
+                maxWidth: '480px',
+                background: currentTheme.surface,
+                backdropFilter: 'blur(24px)',
+                border: `1px solid ${currentTheme.border}`,
+                borderRadius: '2rem',
+                padding: isMobile ? '2.5rem 1.5rem' : '3.25rem 2.75rem',
+                textAlign: 'center',
+                boxShadow: '0 32px 80px rgba(0, 0, 0, 0.16)'
+              }}
+            >
+              {/* Inner hairline frame */}
+              <div style={{
+                position: 'absolute',
+                inset: '10px',
+                borderRadius: '1.5rem',
+                border: `1px solid ${currentTheme.primary}28`,
+                pointerEvents: 'none'
+              }} />
+
+              <div style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                padding: '0.35rem 0.9rem',
+                borderRadius: '999px',
+                background: `${currentTheme.primary}14`,
+                color: currentTheme.primary,
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                letterSpacing: '0.14em',
+                textTransform: 'uppercase',
+                marginBottom: '1.5rem'
+              }}>
+                <Sparkles size={12} /> {event.type} Invitation
+              </div>
+
+              <h1 style={{
+                fontSize: 'clamp(2rem, 6vw, 2.85rem)',
+                fontWeight: 800,
+                lineHeight: 1.08,
+                marginBottom: '0.85rem',
+                color: currentTheme.text
+              }}>
+                {event.title}
+              </h1>
+
+              <p style={{
+                color: currentTheme.muted,
+                fontSize: '0.925rem',
+                marginBottom: '2rem'
+              }}>
+                {formattedDate}
+              </p>
+
+              <motion.button
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                onClick={() => setIsOpened(true)}
+                style={{
+                  padding: '0.95rem 2rem',
+                  borderRadius: '999px',
+                  border: 'none',
+                  background: currentTheme.btnBg,
+                  color: currentTheme.btnText,
+                  fontWeight: 700,
+                  fontSize: '0.925rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.55rem',
+                  boxShadow: '0 12px 28px rgba(0, 0, 0, 0.18)'
+                }}
+              >
+                Open Invitation <ArrowRight size={16} />
+              </motion.button>
+
+              {event.host_name && (
+                <div style={{ marginTop: '1.75rem', fontSize: '0.78rem', color: currentTheme.muted }}>
+                  Hosted by <strong style={{ color: currentTheme.text }}>{event.host_name}</strong>
+                </div>
+              )}
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      <motion.div
-        initial={{ scale: 0.8, opacity: 0, y: 100 }}
-        animate={{ scale: isOpened ? 1 : 0.8, opacity: isOpened ? 1 : 0, y: isOpened ? 0 : 100 }}
-        transition={{ duration: 1.5, delay: 0.5, ease: [0.22, 1, 0.36, 1] }}
-        style={{ position: 'relative', zIndex: 2 }}
-      >
-      
-      {/* 1. CINEMATIC HERO SECTION */}
-      <section style={{ height: '100vh', width: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-        <motion.div 
-          style={{
+      {/* MAIN INVITATION CONTENT */}
+      <main style={{ position: 'relative', zIndex: 1 }}>
+        {/* 1. HERO SECTION */}
+        <section style={{
+          minHeight: isMobile ? '82vh' : '90vh',
+          width: '100%',
+          position: 'relative',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: isMobile ? '4.5rem 1.25rem 3.5rem' : '6rem 2rem 5rem',
+          overflow: 'hidden'
+        }}>
+          {/* Background Image with Scrim */}
+          <div style={{
             position: 'absolute',
-            inset: -50,
-            background: event.image_url ? `url(${event.image_url})` : `url(https://images.unsplash.com/photo-${isWedding ? '1519225421118-df3d51945524' : '1530103862676-de30951306f3'}?auto=format&fit=crop&q=80)`,
+            inset: 0,
+            backgroundImage: event.image_url
+              ? `url(${event.image_url})`
+              : `url(https://images.unsplash.com/photo-${isWedding ? '1519225421118-df3d51945524' : '1530103862676-de30951306f3'}?auto=format&fit=crop&q=80)`,
             backgroundSize: 'cover',
             backgroundPosition: 'center',
-            opacity: 0.5,
-            translateZ: '-200px',
-            scale: 1.2,
-          }}
-        />
-        {/* Cinematic Gradient Overlay */}
-        <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(to bottom, transparent, ${currentTheme.bg})` }} />
+            opacity: themeKey === 'midnight' ? 0.28 : 0.16,
+            filter: 'saturate(0.9)'
+          }} />
+          <div style={{
+            position: 'absolute',
+            inset: 0,
+            background: `linear-gradient(to bottom, ${currentTheme.bg}40 0%, ${currentTheme.bg} 95%)`
+          }} />
 
-        <motion.div 
-          style={{ 
-            width: '100%', 
-            maxWidth: '1200px', 
-            padding: '2rem',
-            position: 'relative',
-            zIndex: 10,
-            textAlign: 'center'
-          }}
-        >
+          <motion.div
+            initial={{ opacity: 0, y: 24 }}
+            animate={isOpened ? { opacity: 1, y: 0 } : {}}
+            transition={{ duration: 0.7 }}
+            style={{ position: 'relative', zIndex: 2, maxWidth: '880px', width: '100%', textAlign: 'center' }}
+          >
+            {eventProfileImage && (
+              <div style={{
+                width: isMobile ? '120px' : '150px',
+                height: isMobile ? '120px' : '150px',
+                borderRadius: '50%',
+                border: `3px solid ${currentTheme.primary}`,
+                padding: '4px',
+                margin: '0 auto 1.75rem',
+                background: currentTheme.surfaceSolid,
+                boxShadow: '0 20px 45px rgba(0, 0, 0, 0.16)'
+              }}>
+                <img
+                  src={eventProfileImage}
+                  alt="Celebrant"
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }}
+                />
+              </div>
+            )}
 
-
-            <motion.h2 
-              initial={{ opacity: 0, y: 20 }}
-              animate={isOpened ? { opacity: 1, y: 0 } : {}}
-              transition={{ duration: 1, delay: 1.2 }}
-              style={{ fontSize: '1.25rem', fontWeight: 800, letterSpacing: '0.5em', color: accentColor, marginBottom: '1rem', textTransform: 'uppercase' }}
-            >
-              Join Us For The {event.type}
-            </motion.h2>
-
-            <h1 style={{ 
-              fontSize: 'clamp(4rem, 12vw, 8rem)', 
-              fontWeight: 900, 
-              fontFamily: 'Playfair Display, serif', 
-              lineHeight: 1.1, 
-              marginBottom: '2rem',
-              display: 'flex',
-              flexWrap: 'wrap',
-              justifyContent: 'center',
-              textShadow: theme === 'midnight' ? '0 20px 50px rgba(0,0,0,0.5)' : 'none'
+            <div style={{
+              fontSize: '0.78rem',
+              fontWeight: 700,
+              letterSpacing: '0.24em',
+              textTransform: 'uppercase',
+              color: currentTheme.primary,
+              marginBottom: '1rem'
             }}>
-              {event.title.split(' ').map((word, wordIndex) => (
-                <span key={wordIndex} style={{ display: 'inline-block', marginRight: '1rem', whiteSpace: 'nowrap' }}>
-                  {word.split('').map((char, charIndex) => (
-                    <motion.span
-                      key={charIndex}
-                      initial={{ opacity: 0, y: 50, rotateX: -90 }}
-                      animate={isOpened ? { opacity: 1, y: 0, rotateX: 0 } : {}}
-                      transition={{ duration: 0.8, delay: 1.5 + (wordIndex * 0.1) + (charIndex * 0.05), ease: "easeOut" }}
-                      style={{ 
-                        display: 'inline-block',
-                        background: `linear-gradient(to bottom, ${currentTheme.text}, ${accentColor})`,
-                        WebkitBackgroundClip: 'text',
-                        WebkitTextFillColor: 'transparent',
-                        paddingBottom: '0.2em',
-                        marginBottom: '-0.2em'
-                      }}
-                    >
-                      {char}
-                    </motion.span>
-                  ))}
-                </span>
-              ))}
+              Join Us For The {event.type}
+            </div>
+
+            <h1 style={{
+              fontSize: 'clamp(2.75rem, 8vw, 5.5rem)',
+              fontWeight: 800,
+              lineHeight: 1.02,
+              marginBottom: '1.25rem',
+              color: currentTheme.text
+            }}>
+              {event.title}
             </h1>
+
+            <p style={{
+              fontSize: 'clamp(0.98rem, 2vw, 1.15rem)',
+              color: currentTheme.muted,
+              marginBottom: '2.5rem',
+              fontWeight: 500
+            }}>
+              {formattedDate} · {formatTime(event.event_time)}
+            </p>
 
             {/* LIVE COUNTDOWN */}
             {timeLeft && (
-              <motion.div 
-                initial={{ opacity: 0, scale: 0.8 }}
-                animate={isOpened ? { opacity: 1, scale: 1 } : {}}
-                transition={{ duration: 1, delay: 2.5 }}
-                style={{ display: 'flex', justifyContent: 'center', gap: '1.5rem', marginBottom: '3rem', flexWrap: 'wrap' }}
-              >
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(4, minmax(64px, 108px))',
+                justifyContent: 'center',
+                gap: isMobile ? '0.6rem' : '1rem',
+                marginBottom: '2.25rem'
+              }}>
                 {[
                   { label: 'Days', value: timeLeft.days },
                   { label: 'Hours', value: timeLeft.hours },
                   { label: 'Mins', value: timeLeft.minutes },
                   { label: 'Secs', value: timeLeft.seconds }
                 ].map((unit, i) => (
-                  <motion.div 
-                    whileHover={{ y: -10, scale: 1.05 }}
-                    key={i} 
-                    style={{ background: currentTheme.glass, backdropFilter: 'blur(20px)', border: `1px solid ${currentTheme.glassBorder}`, padding: '1rem 2rem', borderRadius: '1.5rem', minWidth: '100px', boxShadow: '0 20px 40px rgba(0,0,0,0.1)' }}
+                  <div
+                    key={i}
+                    style={{
+                      background: currentTheme.surface,
+                      backdropFilter: 'blur(16px)',
+                      border: `1px solid ${currentTheme.border}`,
+                      borderRadius: '1.15rem',
+                      padding: isMobile ? '0.85rem 0.4rem' : '1.1rem 0.75rem',
+                      boxShadow: '0 12px 28px rgba(0, 0, 0, 0.08)'
+                    }}
                   >
-                    <div style={{ fontSize: '2.5rem', fontWeight: 900, color: currentTheme.text, fontFamily: 'Outfit' }}>{String(unit.value).padStart(2, '0')}</div>
-                    <div style={{ fontSize: '0.75rem', fontWeight: 800, color: accentColor, textTransform: 'uppercase', letterSpacing: '0.15em' }}>{unit.label}</div>
-                  </motion.div>
+                    <div style={{ fontSize: isMobile ? '1.5rem' : '2rem', fontWeight: 800, fontFamily: 'Bricolage Grotesque, sans-serif', lineHeight: 1 }}>
+                      {String(unit.value).padStart(2, '0')}
+                    </div>
+                    <div style={{ fontSize: '0.68rem', fontWeight: 700, color: currentTheme.primary, textTransform: 'uppercase', letterSpacing: '0.1em', marginTop: '0.35rem' }}>
+                      {unit.label}
+                    </div>
+                  </div>
                 ))}
-              </motion.div>
+              </div>
             )}
-        </motion.div>
-      </section>
 
-      {/* 2. DESCRIPTION & DETAILS (Immersive Cards) */}
-      <section style={{ padding: '5rem 5% 10rem', position: 'relative', zIndex: 12 }}>
-        <motion.div 
-          initial={{ opacity: 0, y: 50 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, margin: "-100px" }}
-          transition={{ duration: 1 }}
-          style={{ maxWidth: '800px', margin: '0 auto 6rem', textAlign: 'center' }}
-        >
-            {eventProfileImage && (
-              <motion.div 
-                initial={{ scale: 0.8, opacity: 0 }}
-                whileInView={{ scale: 1, opacity: 1 }}
-                viewport={{ once: true }}
-                transition={{ type: 'spring', stiffness: 200, damping: 20 }}
-                style={{ 
-                  width: '180px', 
-                  height: '180px', 
-                  borderRadius: '50%', 
-                  border: `4px solid ${accentColor}`, 
-                  boxShadow: `0 20px 50px ${primaryColor}25`,
-                  margin: '0 auto 2.5rem',
-                  overflow: 'hidden',
-                  background: currentTheme.glass,
-                  position: 'relative'
-                }}
-              >
-                <img 
-                  src={eventProfileImage} 
-                  alt="Celebrant" 
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
-                />
-              </motion.div>
-            )}
-            <h3 style={{ fontSize: '2rem', fontWeight: 900, fontFamily: 'Playfair Display, serif', marginBottom: '2rem', color: currentTheme.text }}>The Celebration</h3>
-            <div style={{ fontSize: '1.5rem', color: currentTheme.text, opacity: 0.8, fontStyle: 'italic', lineHeight: 1.8 }}>
-              "{eventDescription}"
-            </div>
-        </motion.div>
-
-        <motion.div 
-          initial="hidden"
-          whileInView="visible"
-          viewport={{ once: true, margin: "-100px" }}
-          variants={{
-            hidden: { opacity: 0 },
-            visible: { opacity: 1, transition: { staggerChildren: 0.2 } }
-          }}
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8"
-          style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '2rem', maxWidth: '1200px', margin: '0 auto' }}
-        >
-          {/* Card 1: Time */}
-          <motion.div 
-            variants={{ hidden: { opacity: 0, y: 50 }, visible: { opacity: 1, y: 0 } }}
-            whileHover={{ y: -15, scale: 1.02, boxShadow: `0 40px 80px rgba(0,0,0,0.4)` }}
-            transition={{ duration: 0.4 }}
-            style={{ padding: '4rem 3rem', borderRadius: '3rem', background: currentTheme.glass, backdropFilter: 'blur(30px)', border: `1px solid ${currentTheme.glassBorder}`, textAlign: 'center', cursor: 'default' }}
-          >
-            <motion.div animate={{ rotate: 360 }} transition={{ duration: 20, repeat: Infinity, ease: "linear" }} style={{ width: '80px', height: '80px', background: currentTheme.glass, borderRadius: '2rem', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 2.5rem', color: primaryColor, border: `1px solid ${currentTheme.glassBorder}` }}>
-              <Clock size={36} />
-            </motion.div>
-            <h3 style={{ fontSize: '1.75rem', fontWeight: 900, marginBottom: '1rem', fontFamily: 'Playfair Display' }}>Date & Time</h3>
-            <div style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.5rem', color: accentColor }}>{new Date(event.event_date).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}</div>
-            <p style={{ opacity: 0.8, fontSize: '1.125rem' }}>Arrival at {formatTime(event.event_time)}</p>
-          </motion.div>
-
-          {/* Card 2: Venue */}
-          <motion.div 
-            variants={{ hidden: { opacity: 0, y: 50 }, visible: { opacity: 1, y: 0 } }}
-            whileHover={{ y: -15, scale: 1.02, boxShadow: `0 40px 80px rgba(0,0,0,0.4)` }}
-            transition={{ duration: 0.4 }}
-            style={{ padding: '4rem 3rem', borderRadius: '3rem', background: currentTheme.glass, backdropFilter: 'blur(30px)', border: `1px solid ${currentTheme.glassBorder}`, textAlign: 'center', cursor: 'default' }}
-          >
-            <motion.div animate={{ y: [-5, 5, -5] }} transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }} style={{ width: '80px', height: '80px', background: currentTheme.glass, borderRadius: '2rem', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 2.5rem', color: '#38bdf8', border: `1px solid ${currentTheme.glassBorder}` }}>
-              <MapPin size={36} />
-            </motion.div>
-            <h3 style={{ fontSize: '1.75rem', fontWeight: 900, marginBottom: '1rem', fontFamily: 'Playfair Display' }}>The Venue</h3>
-            <p style={{ opacity: 0.8, fontSize: '1.125rem', marginBottom: '2rem' }}>{venueInfo.address}</p>
-            <button 
-              onClick={() => window.open(venueInfo.mapUrl, '_blank')}
-              style={{ padding: '1rem 2rem', background: 'transparent', border: `2px solid ${accentColor}`, borderRadius: '100px', color: currentTheme.text, fontWeight: 800, cursor: 'pointer', transition: 'all 0.3s ease' }}
-              onMouseOver={(e) => { e.currentTarget.style.background = accentColor; e.currentTarget.style.color = currentTheme.bg; e.currentTarget.style.transform = 'scale(1.05)'; }}
-              onMouseOut={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = currentTheme.text; e.currentTarget.style.transform = 'scale(1)'; }}
+            <button
+              onClick={() => document.getElementById('rsvp-section')?.scrollIntoView({ behavior: 'smooth' })}
+              style={{
+                padding: '0.95rem 2rem',
+                borderRadius: '999px',
+                border: 'none',
+                background: currentTheme.btnBg,
+                color: currentTheme.btnText,
+                fontWeight: 700,
+                fontSize: '0.925rem',
+                cursor: 'pointer',
+                boxShadow: '0 12px 28px rgba(0, 0, 0, 0.16)'
+              }}
             >
-              Get Directions
+              RSVP Now
             </button>
           </motion.div>
+        </section>
 
-          {/* Card 3: Host Info */}
-          <motion.div 
-            variants={{ hidden: { opacity: 0, y: 50 }, visible: { opacity: 1, y: 0 } }}
-            whileHover={{ y: -15, scale: 1.02, boxShadow: `0 40px 80px rgba(0,0,0,0.4)` }}
-            transition={{ duration: 0.4 }}
-            style={{ padding: '4rem 3rem', borderRadius: '3rem', background: currentTheme.glass, backdropFilter: 'blur(30px)', border: `1px solid ${currentTheme.glassBorder}`, textAlign: 'center', cursor: 'default' }}
-          >
-            <div style={{ width: '80px', height: '80px', background: currentTheme.glass, borderRadius: '2rem', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 2.5rem', color: '#a78bfa', border: `1px solid ${currentTheme.glassBorder}` }}>
-              <User size={36} />
+        {/* 2. MESSAGE & EVENT DETAILS BENTO */}
+        <section style={{ padding: isMobile ? '1.5rem 1.25rem 3.5rem' : '2rem 2rem 5rem', maxWidth: '1080px', margin: '0 auto' }}>
+          {eventDescription && (
+            <div style={{
+              background: currentTheme.surface,
+              backdropFilter: 'blur(18px)',
+              border: `1px solid ${currentTheme.border}`,
+              borderRadius: '1.5rem',
+              padding: isMobile ? '1.75rem 1.35rem' : '2.75rem 3rem',
+              textAlign: 'center',
+              marginBottom: '1.5rem',
+              boxShadow: '0 12px 32px rgba(0, 0, 0, 0.05)'
+            }}>
+              <div style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.18em', textTransform: 'uppercase', color: currentTheme.primary, marginBottom: '0.75rem' }}>
+                A Note From Your Hosts
+              </div>
+              <p className="font-serif-accent" style={{ fontSize: 'clamp(1.35rem, 3vw, 1.85rem)', lineHeight: 1.5, color: currentTheme.text }}>
+                “{eventDescription}”
+              </p>
             </div>
-            <h3 style={{ fontSize: '1.75rem', fontWeight: 900, marginBottom: '1rem', fontFamily: 'Playfair Display' }}>Your Hosts</h3>
-            <p style={{ opacity: 0.8, fontSize: '1.125rem', marginBottom: '0.5rem' }}>{event.host_name}</p>
-            <p style={{ opacity: 0.8, fontSize: '1.125rem', marginBottom: '2rem' }}>{event.contact_number}</p>
-            <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center' }}>
-              <motion.button 
-                whileHover={{ scale: 1.1, rotate: 10, background: accentColor, color: currentTheme.bg }}
-                onClick={() => window.open(`tel:${event.contact_number}`)}
-                style={{ width: '50px', height: '50px', borderRadius: '50%', background: currentTheme.glass, border: `1px solid ${currentTheme.glassBorder}`, color: currentTheme.text, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', transition: 'all 0.3s' }}
+          )}
+
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)',
+            gap: '1rem'
+          }}>
+            {/* Card 1: Date & Time */}
+            <div style={{
+              background: currentTheme.surface,
+              backdropFilter: 'blur(18px)',
+              border: `1px solid ${currentTheme.border}`,
+              borderRadius: '1.4rem',
+              padding: '1.75rem',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: '1rem'
+            }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                <div style={{ width: '42px', height: '42px', borderRadius: '12px', background: `${currentTheme.primary}15`, color: currentTheme.primary, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Clock size={20} />
+                </div>
+                <h3 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Date &amp; Time</h3>
+                <div style={{ color: currentTheme.text, fontWeight: 600, fontSize: '0.95rem' }}>{formattedDate}</div>
+                <div style={{ color: currentTheme.muted, fontSize: '0.9rem' }}>Starts at {formatTime(event.event_time)}</div>
+              </div>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                {getGoogleCalendarUrl() && (
+                  <button
+                    onClick={() => window.open(getGoogleCalendarUrl(), '_blank', 'noopener,noreferrer')}
+                    style={{
+                      padding: '0.6rem 0.9rem',
+                      borderRadius: '0.8rem',
+                      border: `1px solid ${currentTheme.border}`,
+                      background: currentTheme.inputBg,
+                      color: currentTheme.text,
+                      fontWeight: 600,
+                      fontSize: '0.8rem',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem'
+                    }}
+                  >
+                    <CalendarPlus size={14} /> Google Cal
+                  </button>
+                )}
+                <button
+                  onClick={handleDownloadIcs}
+                  style={{
+                    padding: '0.6rem 0.9rem',
+                    borderRadius: '0.8rem',
+                    border: `1px solid ${currentTheme.border}`,
+                    background: currentTheme.inputBg,
+                    color: currentTheme.text,
+                    fontWeight: 600,
+                    fontSize: '0.8rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  .ics File
+                </button>
+              </div>
+            </div>
+
+            {/* Card 2: Venue */}
+            <div style={{
+              background: currentTheme.surface,
+              backdropFilter: 'blur(18px)',
+              border: `1px solid ${currentTheme.border}`,
+              borderRadius: '1.4rem',
+              padding: '1.75rem',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: '1rem'
+            }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                <div style={{ width: '42px', height: '42px', borderRadius: '12px', background: `${currentTheme.accent}15`, color: currentTheme.accent, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <MapPin size={20} />
+                </div>
+                <h3 style={{ fontSize: '1.25rem', fontWeight: 700 }}>The Venue</h3>
+                <p style={{ color: currentTheme.muted, fontSize: '0.92rem', lineHeight: 1.55 }}>{venueInfo.address}</p>
+              </div>
+              {venueInfo.mapUrl && (
+                <button
+                  onClick={() => window.open(venueInfo.mapUrl, '_blank', 'noopener,noreferrer')}
+                  style={{
+                    padding: '0.65rem 1rem',
+                    borderRadius: '0.8rem',
+                    border: `1px solid ${currentTheme.border}`,
+                    background: currentTheme.inputBg,
+                    color: currentTheme.text,
+                    fontWeight: 600,
+                    fontSize: '0.85rem',
+                    cursor: 'pointer',
+                    alignSelf: 'flex-start'
+                  }}
+                >
+                  Open in Maps →
+                </button>
+              )}
+            </div>
+
+            {/* Card 3: Hosts */}
+            <div style={{
+              background: currentTheme.surface,
+              backdropFilter: 'blur(18px)',
+              border: `1px solid ${currentTheme.border}`,
+              borderRadius: '1.4rem',
+              padding: '1.75rem',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: '1rem'
+            }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                <div style={{ width: '42px', height: '42px', borderRadius: '12px', background: `${currentTheme.primary}15`, color: currentTheme.primary, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <User size={20} />
+                </div>
+                <h3 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Your Hosts</h3>
+                <div style={{ fontWeight: 600, fontSize: '0.95rem' }}>{event.host_name}</div>
+                <div style={{ color: currentTheme.muted, fontSize: '0.9rem' }}>{event.contact_number}</div>
+              </div>
+              <div style={{ display: 'flex', gap: '0.6rem' }}>
+                <button
+                  onClick={() => window.open(`tel:${event.contact_number}`)}
+                  style={{
+                    padding: '0.65rem 0.95rem',
+                    borderRadius: '0.8rem',
+                    border: `1px solid ${currentTheme.border}`,
+                    background: currentTheme.inputBg,
+                    color: currentTheme.text,
+                    fontWeight: 600,
+                    fontSize: '0.82rem',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.4rem'
+                  }}
+                >
+                  <Phone size={14} /> Call
+                </button>
+                <button
+                  onClick={() => {
+                    if (navigator.share) {
+                      navigator.share({ title: event.title, text: eventDescription, url: window.location.href }).catch(() => {});
+                    } else {
+                      navigator.clipboard.writeText(window.location.href);
+                      alert('Invitation link copied!');
+                    }
+                  }}
+                  style={{
+                    padding: '0.65rem 0.95rem',
+                    borderRadius: '0.8rem',
+                    border: `1px solid ${currentTheme.border}`,
+                    background: currentTheme.inputBg,
+                    color: currentTheme.text,
+                    fontWeight: 600,
+                    fontSize: '0.82rem',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.4rem'
+                  }}
+                >
+                  <Share2 size={14} /> Share
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {eventSchedule.length > 0 && (
+            <div style={{
+              marginTop: '1.5rem',
+              background: currentTheme.surface,
+              backdropFilter: 'blur(18px)',
+              border: `1px solid ${currentTheme.border}`,
+              borderRadius: '1.5rem',
+              padding: isMobile ? '1.5rem 1.25rem' : '2.25rem'
+            }}>
+              <div style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.18em', textTransform: 'uppercase', color: currentTheme.primary, marginBottom: '0.4rem' }}>
+                Order of Events
+              </div>
+              <h3 style={{ fontSize: '1.6rem', fontWeight: 800, marginBottom: '1.35rem' }}>Celebration Schedule</h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                {eventSchedule.map((item, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: isMobile ? '1fr' : '140px 1fr',
+                      gap: isMobile ? '0.25rem' : '1.25rem',
+                      padding: '1rem 1.15rem',
+                      borderRadius: '1rem',
+                      background: currentTheme.inputBg,
+                      border: `1px solid ${currentTheme.border}`,
+                      alignItems: 'center'
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, fontSize: '0.88rem', color: currentTheme.primary }}>
+                      {item.time || 'TBA'}
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: '1rem', color: currentTheme.text }}>{item.title}</div>
+                      {item.note && (
+                        <div style={{ fontSize: '0.84rem', color: currentTheme.muted, marginTop: '0.15rem' }}>{item.note}</div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* 3. DIGITAL RSVP SECTION */}
+        <section id="rsvp-section" style={{ padding: isMobile ? '1rem 1.25rem 4rem' : '1rem 2rem 5.5rem', maxWidth: '720px', margin: '0 auto' }}>
+          <div style={{
+            background: currentTheme.surface,
+            backdropFilter: 'blur(24px)',
+            border: `1px solid ${currentTheme.border}`,
+            borderRadius: '1.75rem',
+            padding: isMobile ? '1.75rem 1.35rem' : '2.75rem',
+            boxShadow: '0 24px 60px rgba(0, 0, 0, 0.08)'
+          }}>
+            <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
+              <span style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.18em', textTransform: 'uppercase', color: currentTheme.primary }}>
+                Digital RSVP
+              </span>
+              <h2 style={{ fontSize: 'clamp(1.85rem, 4vw, 2.5rem)', fontWeight: 800, marginTop: '0.35rem' }}>
+                Confirm Your Attendance
+              </h2>
+            </div>
+
+            {rsvpSuccess ? (
+              <motion.div
+                initial={{ scale: 0.95, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                style={{
+                  textAlign: 'center',
+                  padding: '2.5rem 1.5rem',
+                  background: 'rgba(16, 185, 129, 0.1)',
+                  borderRadius: '1.25rem',
+                  border: '1px solid rgba(16, 185, 129, 0.3)'
+                }}
               >
-                <Phone size={20} />
-              </motion.button>
-              <motion.button 
-                whileHover={{ scale: 1.1, rotate: -10, background: accentColor, color: currentTheme.bg }}
-                onClick={() => {
-                  if (navigator.share) {
-                    navigator.share({ title: event.title, text: eventDescription, url: window.location.href }).catch(() => {});
-                  } else {
-                    navigator.clipboard.writeText(window.location.href);
-                    alert('Link Copied! 🔗');
+                <CheckCircle2 size={42} color="#10b981" style={{ margin: '0 auto 1rem' }} />
+                <h3 style={{ fontSize: '1.75rem', fontWeight: 800, marginBottom: '0.4rem' }}>RSVP Recorded</h3>
+                <p style={{ color: currentTheme.muted, fontSize: '0.95rem' }}>
+                  Thank you, {rsvpData.guest_name}. The hosts have received your response.
+                </p>
+              </motion.div>
+            ) : (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setRsvpLoading(true);
+                  try {
+                    const { error } = await supabase.from('rsvps').insert([{
+                      event_id: id,
+                      guest_name: rsvpData.guest_name,
+                      guest_count: rsvpData.guest_count,
+                      status: rsvpData.status,
+                      dietary_restrictions: rsvpData.dietary_restrictions || 'None',
+                      guest_message: rsvpData.guest_message
+                    }]);
+                    if (error) throw error;
+                    setRsvpSuccess(true);
+                  } catch {
+                    alert('Failed to send RSVP. Please try again.');
+                  } finally {
+                    setRsvpLoading(false);
                   }
                 }}
-                style={{ width: '50px', height: '50px', borderRadius: '50%', background: currentTheme.glass, border: `1px solid ${currentTheme.glassBorder}`, color: currentTheme.text, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', transition: 'all 0.3s' }}
+                style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}
               >
-                <Share2 size={20} />
-              </motion.button>
-            </div>
-          </motion.div>
-        </motion.div>
-      </section>
-
-      {/* 3. PREMIUM RSVP SECTION */}
-      <section id="rsvp-section" style={{ padding: '5rem 5% 10rem', position: 'relative', zIndex: 12 }}>
-        <motion.div 
-          initial={{ opacity: 0, scale: 0.9, rotateX: 20 }}
-          whileInView={{ opacity: 1, scale: 1, rotateX: 0 }}
-          viewport={{ once: true, margin: "-100px" }}
-          transition={{ duration: 1, type: "spring" }}
-          style={{ 
-            maxWidth: '900px', margin: '0 auto', 
-            background: currentTheme.glass, 
-            backdropFilter: 'blur(40px)', 
-            padding: 'clamp(1.5rem, 5vw, 4rem)', 
-            borderRadius: '2rem', 
-            boxShadow: `0 50px 100px rgba(0,0,0,0.4), inset 0 0 0 2px ${accentColor}`,
-            position: 'relative',
-            overflow: 'hidden'
-          }}
-        >
-          <div style={{ textAlign: 'center', marginBottom: '4rem' }}>
-            <h2 style={{ fontSize: '3.5rem', fontWeight: 900, fontFamily: 'Playfair Display, serif', marginBottom: '1rem', color: accentColor }}>Digital RSVP</h2>
-            <p style={{ opacity: 0.8, fontSize: '1.25rem', letterSpacing: '0.2em', textTransform: 'uppercase' }}>Kindly Confirm Your Attendance</p>
-          </div>
-
-          {rsvpSuccess ? (
-            <motion.div initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} style={{ textAlign: 'center', padding: '3rem', background: 'rgba(34, 197, 94, 0.1)', borderRadius: '2rem', border: '2px solid rgba(34, 197, 94, 0.4)' }}>
-              <motion.div animate={{ rotate: [0, 10, -10, 0] }} transition={{ duration: 0.5, repeat: 3 }}>
-                 
-              </motion.div>
-              <h3 style={{ fontSize: '2.5rem', fontWeight: 900, color: '#22c55e', marginBottom: '1rem', fontFamily: 'Playfair Display' }}>RSVP Confirmed</h3>
-              <p style={{ opacity: 0.8, fontSize: '1.25rem' }}>Your response has been securely processed.</p>
-            </motion.div>
-          ) : (
-            <form onSubmit={async (e) => {
-              e.preventDefault();
-              setRsvpLoading(true);
-              try {
-                const { error } = await supabase.from('rsvps').insert([{
-                  event_id: id,
-                  guest_name: rsvpData.guest_name,
-                  guest_count: rsvpData.guest_count,
-                  status: rsvpData.status,
-                  dietary_restrictions: rsvpData.dietary_restrictions,
-                  guest_message: rsvpData.guest_message
-                }]);
-                if (error) throw error;
-                setRsvpSuccess(true);
-              } catch {
-                alert('Failed to send RSVP. Please try again.');
-              } finally {
-                setRsvpLoading(false);
-              }
-            }} style={{ display: 'flex', flexDirection: 'column', gap: '2.5rem', padding: '0' }}>
-              <div>
-                <label style={{ display: 'block', marginBottom: '0.75rem', fontWeight: 800, fontSize: '0.875rem', opacity: 0.8, textTransform: 'uppercase', letterSpacing: '0.1em', color: accentColor }}>Guest Name</label>
-                <input required type="text" placeholder="Enter full name" value={rsvpData.guest_name} onChange={e => setRsvpData({...rsvpData, guest_name: e.target.value})} style={{ width: '100%', padding: '1.25rem', background: 'transparent', border: 'none', borderBottom: `2px solid ${currentTheme.glassBorder}`, color: currentTheme.text, outline: 'none', fontSize: '1.5rem', fontFamily: 'Playfair Display', transition: 'border 0.3s' }} onFocus={(e) => e.target.style.borderColor = accentColor} onBlur={(e) => e.target.style.borderColor = currentTheme.glassBorder} />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', marginBottom: '0.75rem', fontWeight: 800, fontSize: '0.875rem', opacity: 0.8, textTransform: 'uppercase', letterSpacing: '0.1em', color: accentColor }}>Will You Attend?</label>
-                <div style={{ display: 'flex', gap: '1rem' }}>
-                  {[
-                    { value: 'attending', label: 'Joyfully Accepts' },
-                    { value: 'declined', label: 'Regretfully Declines' }
-                  ].map((option) => {
-                    const selected = rsvpData.status === option.value;
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        onClick={() => setRsvpData({ ...rsvpData, status: option.value })}
-                        style={{
-                          flex: 1,
-                          padding: '1rem 1.25rem',
-                          borderRadius: '1rem',
-                          border: `2px solid ${selected ? accentColor : currentTheme.glassBorder}`,
-                          background: selected ? `${accentColor}20` : 'transparent',
-                          color: selected ? accentColor : currentTheme.text,
-                          fontWeight: 800,
-                          cursor: 'pointer',
-                          transition: 'all 0.2s ease'
-                        }}
-                      >
-                        {option.label}
-                      </button>
-                    );
-                  })}
+                <div>
+                  <label style={{ display: 'block', marginBottom: '0.45rem', fontWeight: 600, fontSize: '0.82rem', color: currentTheme.muted }}>
+                    Full Name
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    placeholder="Enter your full name"
+                    value={rsvpData.guest_name}
+                    onChange={(e) => setRsvpData({ ...rsvpData, guest_name: e.target.value })}
+                    style={{
+                      width: '100%',
+                      padding: '0.9rem 1rem',
+                      background: currentTheme.inputBg,
+                      border: `1px solid ${currentTheme.border}`,
+                      borderRadius: '0.85rem',
+                      color: currentTheme.text,
+                      outline: 'none',
+                      fontSize: '0.95rem'
+                    }}
+                  />
                 </div>
-              </div>
-              
-              <div>
-                <label style={{ display: 'block', marginBottom: '0.75rem', fontWeight: 800, fontSize: '0.875rem', opacity: 0.8, textTransform: 'uppercase', letterSpacing: '0.1em', color: accentColor }}>Party Size</label>
-                <select value={rsvpData.guest_count} onChange={e => setRsvpData({...rsvpData, guest_count: parseInt(e.target.value)})} style={{ width: '100%', padding: '1.25rem', background: 'transparent', border: 'none', borderBottom: `2px solid ${currentTheme.glassBorder}`, color: currentTheme.text, outline: 'none', fontSize: '1.5rem', fontFamily: 'Playfair Display', transition: 'border 0.3s', cursor: 'pointer' }}>
-                  {[1,2,3,4,5].map(n => <option key={n} value={n} style={{ background: currentTheme.bg }}>{n} Guest{n>1?'s':''}</option>)}
-                </select>
-              </div>
 
-              <div>
-                <label style={{ display: 'block', marginBottom: '0.75rem', fontWeight: 800, fontSize: '0.875rem', opacity: 0.8, textTransform: 'uppercase', letterSpacing: '0.1em', color: accentColor }}>Dietary Restrictions (Optional)</label>
-                <input type="text" placeholder="e.g. Vegetarian, Nut Allergy" value={rsvpData.dietary_restrictions} onChange={e => setRsvpData({...rsvpData, dietary_restrictions: e.target.value})} style={{ width: '100%', padding: '1.25rem', background: 'transparent', border: 'none', borderBottom: `2px solid ${currentTheme.glassBorder}`, color: currentTheme.text, outline: 'none', fontSize: '1.25rem', fontFamily: 'Outfit', transition: 'border 0.3s' }} onFocus={(e) => e.target.style.borderColor = accentColor} onBlur={(e) => e.target.style.borderColor = currentTheme.glassBorder} />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', marginBottom: '0.75rem', fontWeight: 800, fontSize: '0.875rem', opacity: 0.8, textTransform: 'uppercase', letterSpacing: '0.1em', color: accentColor }}>Message for the Host (Optional)</label>
-                <textarea placeholder="Can't wait to celebrate!" value={rsvpData.guest_message} onChange={e => setRsvpData({...rsvpData, guest_message: e.target.value})} style={{ width: '100%', padding: '1.25rem', background: 'transparent', border: 'none', borderBottom: `2px solid ${currentTheme.glassBorder}`, color: currentTheme.text, outline: 'none', resize: 'none', minHeight: '80px', fontSize: '1.25rem', fontFamily: 'Outfit', transition: 'border 0.3s' }} onFocus={(e) => e.target.style.borderColor = accentColor} onBlur={(e) => e.target.style.borderColor = currentTheme.glassBorder} />
-              </div>
-
-              <motion.button 
-                whileHover={{ scale: 1.05, boxShadow: `0 20px 40px ${primaryColor}80` }}
-                whileTap={{ scale: 0.95 }}
-                disabled={rsvpLoading} type="submit" 
-                style={{ marginTop: '3rem', width: '100%', padding: '1.25rem', background: `linear-gradient(135deg, ${primaryColor}, ${accentColor})`, color: '#ffffff', border: 'none', borderRadius: '1rem', fontWeight: 900, fontSize: '1rem', textTransform: 'uppercase', letterSpacing: '0.1em', cursor: 'pointer', display: 'flex', justifyContent: 'center' }}
-              >
-                {rsvpLoading ? <Loader2 className="animate-spin" /> : 'Confirm Reservation'}
-              </motion.button>
-            </form>
-          )}
-        </motion.div>
-      </section>
-
-      {/* 4. COLLABORATIVE GUEST GALLERY - Only shown after the event starts/ends */}
-      {timeLeft === null && (
-        <section style={{ padding: '5rem 5%', position: 'relative', zIndex: 12 }}>
-          <motion.div 
-            initial={{ opacity: 0, y: 50 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            style={{ maxWidth: '1200px', margin: '0 auto' }}
-          >
-            <div style={{ textAlign: 'center', marginBottom: '4rem' }}>
-              <h2 style={{ fontSize: '3.5rem', fontWeight: 900, fontFamily: 'Playfair Display, serif', marginBottom: '1rem', color: accentColor }}>Memories & Gallery</h2>
-              <p style={{ opacity: 0.8, maxWidth: '600px', margin: '0 auto', fontSize: '1.125rem' }}>The celebration may be over, but the memories last forever. Share your favorite moments and photos from the event!</p>
-            </div>
-
-          <div style={{ background: currentTheme.glass, backdropFilter: 'blur(30px)', border: `1px solid ${currentTheme.glassBorder}`, padding: '3rem', borderRadius: '3rem', marginBottom: '4rem', maxWidth: '800px', margin: '0 auto 4rem', display: 'flex', flexDirection: 'column', gap: '1.5rem', boxShadow: '0 30px 60px rgba(0,0,0,0.1)' }}>
-            <div>
-              <label style={{ display: 'block', marginBottom: '0.75rem', fontWeight: 800, fontSize: '0.875rem', opacity: 0.8, textTransform: 'uppercase', letterSpacing: '0.1em' }}>Your Name</label>
-              <input type="text" placeholder="Who is sharing this memory?" value={uploaderName} onChange={e => setUploaderName(e.target.value)} style={{ width: '100%', padding: '1.25rem', background: currentTheme.inputBg, border: `2px solid ${currentTheme.glassBorder}`, borderRadius: '1rem', color: currentTheme.inputText, outline: 'none', fontSize: '1.125rem' }} />
-            </div>
-            <div style={{ position: 'relative' }}>
-              <input type="file" accept="image/*" onChange={handlePhotoUpload} disabled={uploadingPhoto} style={{ position: 'absolute', inset: 0, opacity: 0, cursor: uploadingPhoto ? 'not-allowed' : 'pointer', zIndex: 2 }} />
-              <button disabled={uploadingPhoto} style={{ width: '100%', padding: '1.5rem', background: 'transparent', border: `2px dashed ${primaryColor}`, color: currentTheme.text, borderRadius: '1rem', fontWeight: 800, fontSize: '1.125rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', transition: 'all 0.3s' }} onMouseOver={(e) => { e.currentTarget.style.background = currentTheme.glass; }} onMouseOut={(e) => { e.currentTarget.style.background = 'transparent'; }}>
-                {uploadingPhoto ? <><Loader2 className="animate-spin" /> Uploading...</> : <>📸 Tap to Upload a Photo</>}
-              </button>
-            </div>
-          </div>
-
-          {photos.length > 0 ? (
-            <motion.div 
-              initial="hidden"
-              whileInView="visible"
-              viewport={{ once: true }}
-              variants={{ hidden: { opacity: 0 }, visible: { opacity: 1, transition: { staggerChildren: 0.1 } } }}
-              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '2rem' }}
-            >
-              {photos.map((photo, index) => (
-                <motion.div 
-                  variants={{ hidden: { opacity: 0, scale: 0.8 }, visible: { opacity: 1, scale: 1 } }}
-                  whileHover={{ scale: 1.05, y: -10, rotate: index % 2 === 0 ? 1.5 : -1.5 }} 
-                  transition={{ duration: 0.3 }} 
-                  key={photo.id} 
-                  style={{ position: 'relative', borderRadius: '2rem', overflow: 'hidden', border: `4px solid ${currentTheme.glassBorder}`, background: currentTheme.glass, aspectRatio: '1', boxShadow: '0 30px 60px rgba(0,0,0,0.3)' }}
-                >
-                  <img src={photo.image_url} alt="Event Memory" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: '3rem 1.5rem 1.5rem', background: 'linear-gradient(to top, rgba(0,0,0,0.9), transparent)' }}>
-                    <p style={{ color: 'white', fontWeight: 800, fontSize: '1rem', margin: 0, fontFamily: 'Playfair Display', fontStyle: 'italic' }}>Captured by {photo.uploaded_by_name}</p>
+                <div>
+                  <label style={{ display: 'block', marginBottom: '0.45rem', fontWeight: 600, fontSize: '0.82rem', color: currentTheme.muted }}>
+                    Will You Attend?
+                  </label>
+                  <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '0.65rem' }}>
+                    {[
+                      { value: 'attending', label: 'Joyfully Accepts' },
+                      { value: 'declined', label: 'Regretfully Declines' }
+                    ].map((option) => {
+                      const selected = rsvpData.status === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          onClick={() => setRsvpData({ ...rsvpData, status: option.value })}
+                          style={{
+                            padding: '0.85rem 1rem',
+                            borderRadius: '0.85rem',
+                            border: `1.5px solid ${selected ? currentTheme.primary : currentTheme.border}`,
+                            background: selected ? `${currentTheme.primary}18` : currentTheme.inputBg,
+                            color: selected ? currentTheme.primary : currentTheme.text,
+                            fontWeight: 700,
+                            fontSize: '0.88rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
                   </div>
-                </motion.div>
-              ))}
-            </motion.div>
-          ) : (
-            <div style={{ textAlign: 'center', padding: '6rem', border: `2px dashed ${currentTheme.glassBorder}`, borderRadius: '3rem', background: currentTheme.glass }}>
-              <p style={{ opacity: 0.5, fontStyle: 'italic', fontSize: '1.25rem' }}>No photos have been shared yet. Be the first!</p>
-            </div>
-          )}
-          </motion.div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '1rem' }}>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '0.45rem', fontWeight: 600, fontSize: '0.82rem', color: currentTheme.muted }}>
+                      Party Size
+                    </label>
+                    <select
+                      value={rsvpData.guest_count}
+                      onChange={(e) => setRsvpData({ ...rsvpData, guest_count: parseInt(e.target.value, 10) })}
+                      style={{
+                        width: '100%',
+                        padding: '0.9rem 1rem',
+                        background: currentTheme.inputBg,
+                        border: `1px solid ${currentTheme.border}`,
+                        borderRadius: '0.85rem',
+                        color: currentTheme.text,
+                        outline: 'none',
+                        fontSize: '0.95rem',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <option key={n} value={n} style={{ background: currentTheme.surfaceSolid, color: currentTheme.text }}>
+                          {n} Guest{n > 1 ? 's' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '0.45rem', fontWeight: 600, fontSize: '0.82rem', color: currentTheme.muted }}>
+                      Dietary Notes (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Vegetarian, Nut Allergy"
+                      value={rsvpData.dietary_restrictions}
+                      onChange={(e) => setRsvpData({ ...rsvpData, dietary_restrictions: e.target.value })}
+                      style={{
+                        width: '100%',
+                        padding: '0.9rem 1rem',
+                        background: currentTheme.inputBg,
+                        border: `1px solid ${currentTheme.border}`,
+                        borderRadius: '0.85rem',
+                        color: currentTheme.text,
+                        outline: 'none',
+                        fontSize: '0.95rem'
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', marginBottom: '0.45rem', fontWeight: 600, fontSize: '0.82rem', color: currentTheme.muted }}>
+                    Message for the Host (Optional)
+                  </label>
+                  <textarea
+                    placeholder="Share your wishes..."
+                    value={rsvpData.guest_message}
+                    onChange={(e) => setRsvpData({ ...rsvpData, guest_message: e.target.value })}
+                    style={{
+                      width: '100%',
+                      padding: '0.9rem 1rem',
+                      background: currentTheme.inputBg,
+                      border: `1px solid ${currentTheme.border}`,
+                      borderRadius: '0.85rem',
+                      color: currentTheme.text,
+                      outline: 'none',
+                      resize: 'vertical',
+                      minHeight: '85px',
+                      fontSize: '0.95rem'
+                    }}
+                  />
+                </div>
+
+                <button
+                  disabled={rsvpLoading}
+                  type="submit"
+                  style={{
+                    marginTop: '0.5rem',
+                    width: '100%',
+                    padding: '1rem',
+                    background: currentTheme.btnBg,
+                    color: currentTheme.btnText,
+                    border: 'none',
+                    borderRadius: '0.95rem',
+                    fontWeight: 700,
+                    fontSize: '0.95rem',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.5rem'
+                  }}
+                >
+                  {rsvpLoading ? <Loader2 className="animate-spin" size={18} /> : 'Confirm Reservation'}
+                </button>
+              </form>
+            )}
+          </div>
         </section>
-      )}
 
-      {/* FLOATING BOTTOM RSVP BUTTON */}
-      {!rsvpSuccess && (
-        <motion.div 
-          initial={{ y: 150, x: '-50%' }} 
-          animate={{ y: 0, x: '-50%' }} 
-          transition={{ delay: 3, duration: 1.5, type: "spring" }}
-          style={{ position: 'fixed', bottom: '2rem', left: '50%', zIndex: 50, width: '90%', maxWidth: '400px' }}
-        >
-          <motion.button 
-            whileHover={{ scale: 1.05, boxShadow: `0 30px 60px ${accentColor}60` }}
-            whileTap={{ scale: 0.95 }}
-            onClick={() => document.getElementById('rsvp-section').scrollIntoView({ behavior: 'smooth' })}
-            style={{ width: '100%', padding: '1.25rem 2rem', background: `linear-gradient(to right, ${currentTheme.glass}, ${currentTheme.bg})`, backdropFilter: 'blur(30px)', border: `2px solid ${accentColor}`, borderRadius: '100px', color: accentColor, fontWeight: 900, fontSize: '1.125rem', letterSpacing: '0.2em', textTransform: 'uppercase', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.75rem', boxShadow: '0 20px 40px rgba(0,0,0,0.3)', cursor: 'pointer' }}
-          >
-             Reserve Seat
-          </motion.button>
-        </motion.div>
-      )}
+        {/* 4. COLLABORATIVE GUEST GALLERY */}
+        {timeLeft === null && (
+          <section style={{ padding: isMobile ? '1rem 1.25rem 4rem' : '1rem 2rem 5rem', maxWidth: '1080px', margin: '0 auto' }}>
+            <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
+              <span style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.18em', textTransform: 'uppercase', color: currentTheme.primary }}>
+                Shared Moments
+              </span>
+              <h2 style={{ fontSize: 'clamp(1.85rem, 4vw, 2.5rem)', fontWeight: 800, marginTop: '0.3rem' }}>
+                Memories &amp; Gallery
+              </h2>
+            </div>
 
-      {/* 5. FINAL FOIL FOOTER */}
-      <footer style={{ padding: '8rem 2rem 10rem', textAlign: 'center', background: `linear-gradient(to top, ${currentTheme.glass}, transparent)` }}>
-         <motion.div 
-           initial={{ opacity: 0, y: 50 }}
-           whileInView={{ opacity: 1, y: 0 }}
-           viewport={{ once: true }}
-           transition={{ duration: 1 }}
-           style={{ maxWidth: '400px', margin: '0 auto' }}
-         >
-           <div style={{ fontSize: '2rem', fontWeight: 900, fontFamily: 'Outfit', color: accentColor, marginBottom: '1rem' }}>KKDesign</div>
-           <p style={{ color: currentTheme.text, opacity: 0.6, fontSize: '1rem' }}>Crafting Digital Legacies for Every Occasion.</p>
-           <div style={{ height: '1px', width: '100%', background: currentTheme.glassBorder, margin: '2rem 0' }} />
-           <p style={{ fontSize: '0.875rem', opacity: 0.4 }}>© 2026 KKDesign Elite Platform. All Rights Reserved.</p>
-         </motion.div>
-      </footer>
+            <div style={{
+              background: currentTheme.surface,
+              border: `1px solid ${currentTheme.border}`,
+              borderRadius: '1.5rem',
+              padding: isMobile ? '1.35rem' : '2rem',
+              maxWidth: '680px',
+              margin: '0 auto 2.5rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1rem'
+            }}>
+              <input
+                type="text"
+                placeholder="Your name (required before uploading)"
+                value={uploaderName}
+                onChange={(e) => setUploaderName(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '0.85rem 1rem',
+                  background: currentTheme.inputBg,
+                  border: `1px solid ${currentTheme.border}`,
+                  borderRadius: '0.85rem',
+                  color: currentTheme.text,
+                  outline: 'none',
+                  fontSize: '0.925rem'
+                }}
+              />
+              <div style={{ position: 'relative' }}>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handlePhotoUpload}
+                  disabled={uploadingPhoto}
+                  style={{ position: 'absolute', inset: 0, opacity: 0, cursor: uploadingPhoto ? 'not-allowed' : 'pointer', zIndex: 2 }}
+                />
+                <button
+                  disabled={uploadingPhoto}
+                  type="button"
+                  style={{
+                    width: '100%',
+                    padding: '1.1rem',
+                    background: 'transparent',
+                    border: `1.5px dashed ${currentTheme.primary}`,
+                    color: currentTheme.text,
+                    borderRadius: '0.95rem',
+                    fontWeight: 700,
+                    fontSize: '0.925rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.5rem'
+                  }}
+                >
+                  {uploadingPhoto ? <><Loader2 className="animate-spin" size={18} /> Uploading...</> : <><Camera size={18} color={currentTheme.primary} /> Tap to Upload a Photo</>}
+                </button>
+              </div>
+            </div>
 
-      <div style={{ position: 'fixed', inset: '1rem', border: `1px solid ${currentTheme.glassBorder}`, borderRadius: '2rem', pointerEvents: 'none', zIndex: 100 }} />
-      </motion.div>
+            {photos.length > 0 ? (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: '1rem' }}>
+                {photos.map((photo, index) => (
+                  <motion.div
+                    whileHover={{ y: -4, rotate: index % 2 === 0 ? 1 : -1 }}
+                    transition={{ duration: 0.25 }}
+                    key={photo.id}
+                    style={{
+                      position: 'relative',
+                      borderRadius: '1.25rem',
+                      overflow: 'hidden',
+                      border: `1px solid ${currentTheme.border}`,
+                      aspectRatio: '1',
+                      boxShadow: '0 14px 30px rgba(0, 0, 0, 0.12)'
+                    }}
+                  >
+                    <img src={photo.image_url} alt="Event Memory" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: '2rem 1rem 0.9rem', background: 'linear-gradient(to top, rgba(0,0,0,0.8), transparent)' }}>
+                      <p style={{ color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', margin: 0 }}>
+                        Captured by {photo.uploaded_by_name}
+                      </p>
+                    </div>
+                  </motion.div>
+                ))}
+              </div>
+            ) : (
+              <div style={{ textAlign: 'center', padding: '3rem 1.5rem', border: `1px dashed ${currentTheme.border}`, borderRadius: '1.5rem', color: currentTheme.muted }}>
+                No photos have been shared yet. Be the first!
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* FOOTER */}
+        <footer style={{
+          padding: '2.5rem 1.5rem 4rem',
+          textAlign: 'center',
+          borderTop: `1px solid ${currentTheme.border}`,
+          maxWidth: '1080px',
+          margin: '0 auto',
+          color: currentTheme.muted,
+          fontSize: '0.82rem'
+        }}>
+          <div style={{ fontWeight: 700, color: currentTheme.text, marginBottom: '0.25rem', fontFamily: 'Bricolage Grotesque, sans-serif' }}>
+            KKDesign Studio
+          </div>
+          <div>Digital Invitations &amp; RSVP Atelier</div>
+        </footer>
+      </main>
     </div>
   );
 };

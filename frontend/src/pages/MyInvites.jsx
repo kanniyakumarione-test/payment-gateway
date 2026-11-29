@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Search, Heart, Gift, Eye, Share2, Trash2, Calendar, MapPin, Loader2, Plus, QrCode, Image } from 'lucide-react';
+import {
+  Search, Heart, Gift, Eye, Share2, Trash2, Calendar,
+  MapPin, Loader2, Plus, QrCode, Image, Pencil, Copy,
+  MessageCircle, Download
+} from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
 import { supabase } from '../lib/supabase';
 import { auth } from '../lib/firebase';
@@ -139,6 +143,75 @@ const MyInvites = () => {
     }
   };
 
+  const handleDuplicate = async (invite) => {
+    const user = auth.currentUser;
+    if (!user) return;
+    try {
+      const { data, error } = await supabase
+        .from('events')
+        .insert([{
+          type: invite.type,
+          title: `${invite.title} (Copy)`,
+          description: invite.description,
+          event_date: invite.event_date,
+          event_time: invite.event_time,
+          venue: invite.venue,
+          host_name: invite.host_name,
+          contact_number: invite.contact_number,
+          password: invite.password || '',
+          expiry_date: invite.expiry_date || null,
+          image_url: invite.image_url || '',
+          theme: invite.theme || 'classic',
+          user_id: user.uid
+        }])
+        .select()
+        .single();
+      if (error) throw error;
+      if (data) setInvites(prev => [data, ...prev]);
+      showToast('Invitation duplicated');
+    } catch {
+      showToast('Failed to duplicate invitation', 'error');
+    }
+  };
+
+  const handleWhatsAppShare = (invite) => {
+    const inviteUrl = `${window.location.origin}/invite/${invite.id}`;
+    const dateStr = invite.event_date ? new Date(invite.event_date).toLocaleDateString(undefined, { dateStyle: 'long' }) : '';
+    const venueStr = (invite.venue || '').split(' | @')[0];
+    const message = [
+      `You're invited to ${invite.title}!`,
+      dateStr ? `Date: ${dateStr}` : '',
+      venueStr ? `Venue: ${venueStr}` : '',
+      `View details & RSVP: ${inviteUrl}`
+    ].filter(Boolean).join('\n');
+    window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleExportCsv = () => {
+    if (!activeRsvpEvent || rsvpList.length === 0) return;
+    const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const headers = ['Guest Name', 'Status', 'Party Size', 'Dietary Notes', 'Message', 'Submitted At'];
+    const rows = rsvpList.map(r => [
+      escapeCsv(r.guest_name),
+      escapeCsv(r.status),
+      escapeCsv(r.guest_count),
+      escapeCsv(r.dietary_restrictions || 'None'),
+      escapeCsv(r.guest_message || ''),
+      escapeCsv(new Date(r.created_at).toLocaleString())
+    ].join(','));
+    const csvContent = [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `RSVPs_${(activeRsvpEvent.title || 'event').replace(/[^a-z0-9]/gi, '_')}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast('Guest list exported as CSV');
+  };
+
   const filteredInvites = invites.filter(invite =>
     (invite.title || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
     (invite.type || '').toLowerCase().includes(searchTerm.toLowerCase())
@@ -225,8 +298,11 @@ const MyInvites = () => {
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '0.38rem' }}>
                     <button onClick={() => window.open(`/invite/${invite.id}`, '_blank')} title="Preview" style={{ ...actionBtnStyle, color: '#52525b' }}><Eye size={16} /></button>
-                    <button onClick={() => fetchRsvps(invite)} title="View RSVPs" style={{ ...actionBtnStyle, color: '#6366f1' }}><Heart size={16} /></button>
+                    <button onClick={() => navigate(`/dashboard/edit/${invite.id}`)} title="Edit Invite" style={{ ...actionBtnStyle, color: '#6366f1' }}><Pencil size={15} /></button>
+                    <button onClick={() => handleDuplicate(invite)} title="Duplicate Invite" style={{ ...actionBtnStyle, color: '#8b5cf6' }}><Copy size={15} /></button>
+                    <button onClick={() => fetchRsvps(invite)} title="View RSVPs" style={{ ...actionBtnStyle, color: '#ec4899' }}><Heart size={16} /></button>
                     <button onClick={() => fetchPendingPhotos(invite)} title="Moderate Photos" style={{ ...actionBtnStyle, color: '#10b981' }}><Image size={16} /></button>
+                    <button onClick={() => handleWhatsAppShare(invite)} title="Share via WhatsApp" style={{ ...actionBtnStyle, color: '#16a34a' }}><MessageCircle size={16} /></button>
                     <button onClick={() => { navigator.clipboard.writeText(`${window.location.origin}/invite/${invite.id}`); showToast('Link copied to clipboard'); }} title="Copy Link" style={{ ...actionBtnStyle, color: '#52525b' }}><Share2 size={16} /></button>
                     <button onClick={() => setActiveQrCode(invite)} title="QR Code" style={{ ...actionBtnStyle, color: '#09090b' }}><QrCode size={16} /></button>
                     <button onClick={() => setDeleteTargetId(invite.id)} title="Delete" style={{ ...actionBtnStyle, background: 'rgba(244, 63, 94, 0.08)', borderColor: 'rgba(244, 63, 94, 0.18)', color: '#e11d48' }}><Trash2 size={16} /></button>
@@ -297,7 +373,19 @@ const MyInvites = () => {
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,19,18,0.75)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem' }}>
           <motion.div initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="studio-card" style={{ padding: '2.25rem', maxWidth: '600px', width: '100%', position: 'relative', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
             <button onClick={() => setActiveRsvpEvent(null)} style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: '#78716c' }}>×</button>
-            <h2 style={{ fontSize: '1.85rem', fontWeight: 700, marginBottom: '1rem', paddingRight: '2rem' }}>Guest List: {activeRsvpEvent.title}</h2>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', marginBottom: '1rem', paddingRight: '2rem', flexWrap: 'wrap' }}>
+              <h2 style={{ fontSize: '1.75rem', fontWeight: 700, margin: 0 }}>Guest List: {activeRsvpEvent.title}</h2>
+              {rsvpList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="studio-btn-light"
+                  style={{ padding: '0.5rem 0.9rem', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+                >
+                  <Download size={14} /> Export CSV
+                </button>
+              )}
+            </div>
 
             <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem' }}>
               <div style={{ padding: '1rem', background: 'rgba(15, 118, 110, 0.08)', borderRadius: '1rem', flex: 1 }}>

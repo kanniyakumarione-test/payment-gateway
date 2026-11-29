@@ -1,16 +1,20 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
-import { Calendar, Clock, MapPin, User, Phone, Loader2, ChevronRight, Layers, Lock, Camera } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { Calendar, Clock, MapPin, User, Phone, Loader2, ChevronRight, Layers, Lock, Camera, Plus, Trash2 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { auth } from '../lib/firebase';
 import { useToast } from '../context/useToast';
+import { buildEventDescription, parseEventDescription } from '../lib/eventMeta';
 import Cropper from 'react-easy-crop';
 
 const CreateEvent = () => {
+  const { id } = useParams();
+  const isEditMode = Boolean(id);
   const navigate = useNavigate();
   const { showToast } = useToast();
   const [loading, setLoading] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(isEditMode);
   const [mapMode, setMapMode] = useState('standard');
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
   const mapRef = useRef(null);
@@ -28,7 +32,10 @@ const CreateEvent = () => {
 
   const [pendingSecondaryBlob, setPendingSecondaryBlob] = useState(null);
   const [pendingSecondaryPreview, setPendingSecondaryPreview] = useState('');
+  const [existingProfileImage, setExistingProfileImage] = useState('');
   const [croppingTarget, setCroppingTarget] = useState('hero');
+
+  const [scheduleItems, setScheduleItems] = useState([]);
 
   const [formData, setFormData] = useState({
     type: 'Wedding',
@@ -52,12 +59,70 @@ const CreateEvent = () => {
   }, []);
 
   useEffect(() => {
+    if (!isEditMode) return;
+    let active = true;
+    const loadExistingEvent = async () => {
+      const user = auth.currentUser;
+      if (!user) {
+        if (active) setInitialLoading(false);
+        return;
+      }
+      try {
+        const { data, error } = await supabase
+          .from('events')
+          .select('*')
+          .eq('id', id)
+          .eq('user_id', user.uid)
+          .single();
+
+        if (error) throw error;
+        if (!active || !data) return;
+
+        const parsed = parseEventDescription(data.description || '');
+        setFormData({
+          type: data.type || 'Wedding',
+          title: data.title || '',
+          description: parsed.description,
+          event_date: data.event_date || '',
+          event_time: data.event_time || '',
+          venue: data.venue || '',
+          host_name: data.host_name || '',
+          contact_number: data.contact_number || '',
+          password: data.password || '',
+          expiry_date: data.expiry_date || '',
+          image_url: data.image_url || '',
+          theme: data.theme || 'classic'
+        });
+        if (data.image_url) setPendingImagePreview(data.image_url);
+        if (parsed.profileImage) {
+          setExistingProfileImage(parsed.profileImage);
+          setPendingSecondaryPreview(parsed.profileImage);
+        }
+        setScheduleItems(parsed.schedule);
+      } catch {
+        if (active) {
+          showToast('Could not load invitation for editing', 'error');
+          navigate('/dashboard/my-invites');
+        }
+      } finally {
+        if (active) setInitialLoading(false);
+      }
+    };
+
+    loadExistingEvent();
+    return () => {
+      active = false;
+    };
+  }, [id, isEditMode, navigate, showToast]);
+
+  useEffect(() => {
+    if (initialLoading) return;
     let isMounted = true;
     if (window.L && mapRef.current && !leafletMap.current) {
       leafletMap.current = window.L.map(mapRef.current, { attributionControl: false }).setView([13.0827, 80.2707], 13);
       tileLayer.current = window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(leafletMap.current);
 
-      if (navigator.geolocation) {
+      if (navigator.geolocation && !isEditMode) {
         navigator.geolocation.getCurrentPosition((position) => {
           if (!isMounted || !leafletMap.current) return;
           const { latitude, longitude } = position.coords;
@@ -114,7 +179,7 @@ const CreateEvent = () => {
         tileLayer.current = null;
       }
     };
-  }, [showToast]);
+  }, [initialLoading, isEditMode, showToast]);
 
   const toggleMapMode = () => {
     if (!leafletMap.current || !tileLayer.current) return;
@@ -182,11 +247,11 @@ const CreateEvent = () => {
     try {
       const blob = await createCropCanvas(imageToCrop, croppedAreaPixels);
       if (croppingTarget === 'hero') {
-        if (pendingImagePreview) URL.revokeObjectURL(pendingImagePreview);
+        if (pendingImagePreview && pendingImagePreview.startsWith('blob:')) URL.revokeObjectURL(pendingImagePreview);
         setPendingImageBlob(blob);
         setPendingImagePreview(URL.createObjectURL(blob));
       } else {
-        if (pendingSecondaryPreview) URL.revokeObjectURL(pendingSecondaryPreview);
+        if (pendingSecondaryPreview && pendingSecondaryPreview.startsWith('blob:')) URL.revokeObjectURL(pendingSecondaryPreview);
         setPendingSecondaryBlob(blob);
         setPendingSecondaryPreview(URL.createObjectURL(blob));
       }
@@ -225,6 +290,18 @@ const CreateEvent = () => {
     throw new Error(result.error?.message || 'Image upload failed');
   };
 
+  const addScheduleRow = () => {
+    setScheduleItems(prev => [...prev, { time: '', title: '', note: '' }]);
+  };
+
+  const updateScheduleRow = (index, field, value) => {
+    setScheduleItems(prev => prev.map((item, i) => (i === index ? { ...item, [field]: value } : item)));
+  };
+
+  const removeScheduleRow = (index) => {
+    setScheduleItems(prev => prev.filter((_, i) => i !== index));
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
@@ -233,7 +310,7 @@ const CreateEvent = () => {
       if (!user) throw new Error('Please login');
 
       let finalImageUrl = formData.image_url;
-      let secondaryImageUrl = '';
+      let secondaryImageUrl = existingProfileImage;
 
       if (pendingImageBlob) {
         showToast('Uploading hero image...');
@@ -245,21 +322,36 @@ const CreateEvent = () => {
         secondaryImageUrl = await uploadToCloudinary(pendingSecondaryBlob);
       }
 
-      let finalDescription = formData.description;
-      if (secondaryImageUrl) {
-        finalDescription += ` ||event_profile_image:${secondaryImageUrl}`;
-      }
+      const finalDescription = buildEventDescription({
+        description: formData.description,
+        profileImage: secondaryImageUrl,
+        schedule: scheduleItems
+      });
 
-      showToast('Publishing invitation...');
-      const { error } = await supabase.from('events').insert([{
+      const payload = {
         ...formData,
         expiry_date: formData.expiry_date || null,
         image_url: finalImageUrl,
-        description: finalDescription,
-        user_id: user.uid
-      }]);
-      if (error) throw error;
-      showToast('Invitation published ✨');
+        description: finalDescription
+      };
+
+      if (isEditMode) {
+        showToast('Saving changes...');
+        const { error } = await supabase
+          .from('events')
+          .update(payload)
+          .eq('id', id)
+          .eq('user_id', user.uid);
+        if (error) throw error;
+        showToast('Invitation updated ✨');
+      } else {
+        showToast('Publishing invitation...');
+        const { error } = await supabase
+          .from('events')
+          .insert([{ ...payload, user_id: user.uid }]);
+        if (error) throw error;
+        showToast('Invitation published ✨');
+      }
       navigate('/dashboard/my-invites');
     } catch (err) {
       showToast(err.message, 'error');
@@ -268,18 +360,28 @@ const CreateEvent = () => {
     }
   };
 
+  if (initialLoading) {
+    return (
+      <div style={{ padding: '4rem', textAlign: 'center' }}>
+        <Loader2 className="animate-spin" size={38} color="#6366f1" style={{ margin: '0 auto' }} />
+      </div>
+    );
+  }
+
   const labelStyle = { fontWeight: 600, fontSize: '0.82rem', color: '#3f3f46' };
 
   return (
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
       <div style={{ marginBottom: '1.75rem' }}>
         <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#6366f1', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
-          Invitation Builder
+          {isEditMode ? 'Edit Suite' : 'Invitation Builder'}
         </span>
         <h1 style={{ fontSize: isMobile ? '1.85rem' : '2.25rem', fontWeight: 800, color: '#09090b', marginTop: '0.15rem' }}>
-          Create Invitation
+          {isEditMode ? 'Edit Invitation' : 'Create Invitation'}
         </h1>
-        <p style={{ color: '#71717a', fontSize: '0.925rem' }}>Configure your event details, imagery, theme, and interactive venue pin.</p>
+        <p style={{ color: '#71717a', fontSize: '0.925rem' }}>
+          {isEditMode ? 'Update your event details, schedule, theme, or passcode.' : 'Configure your event details, imagery, theme, and interactive venue pin.'}
+        </p>
       </div>
 
       <div className="studio-card" style={{ padding: isMobile ? '1.35rem' : '2.25rem' }}>
@@ -336,7 +438,16 @@ const CreateEvent = () => {
                 {pendingImagePreview ? (
                   <div style={{ position: 'relative', display: 'inline-block' }}>
                     <img src={pendingImagePreview} alt="Preview" style={{ height: '170px', width: 'auto', objectFit: 'contain', borderRadius: '0.75rem' }} />
-                    <button type="button" onClick={() => { URL.revokeObjectURL(pendingImagePreview); setPendingImagePreview(''); setPendingImageBlob(null); }} style={{ position: 'absolute', top: '-8px', right: '-8px', background: '#e11d48', color: 'white', border: 'none', borderRadius: '50%', width: '26px', height: '26px', cursor: 'pointer', fontWeight: 'bold' }}>×</button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (pendingImagePreview.startsWith('blob:')) URL.revokeObjectURL(pendingImagePreview);
+                        setPendingImagePreview('');
+                        setPendingImageBlob(null);
+                        setFormData(prev => ({ ...prev, image_url: '' }));
+                      }}
+                      style={{ position: 'absolute', top: '-8px', right: '-8px', background: '#e11d48', color: 'white', border: 'none', borderRadius: '50%', width: '26px', height: '26px', cursor: 'pointer', fontWeight: 'bold' }}
+                    >×</button>
                   </div>
                 ) : (
                   <>
@@ -362,7 +473,16 @@ const CreateEvent = () => {
                 {pendingSecondaryPreview ? (
                   <div style={{ position: 'relative', display: 'inline-block' }}>
                     <img src={pendingSecondaryPreview} alt="Secondary Preview" style={{ height: '135px', width: '135px', objectFit: 'cover', borderRadius: '50%', border: '3px solid #6366f1' }} />
-                    <button type="button" onClick={() => { URL.revokeObjectURL(pendingSecondaryPreview); setPendingSecondaryPreview(''); setPendingSecondaryBlob(null); }} style={{ position: 'absolute', top: '4px', right: '4px', background: '#e11d48', color: 'white', border: 'none', borderRadius: '50%', width: '26px', height: '26px', cursor: 'pointer', fontWeight: 'bold' }}>×</button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (pendingSecondaryPreview.startsWith('blob:')) URL.revokeObjectURL(pendingSecondaryPreview);
+                        setPendingSecondaryPreview('');
+                        setPendingSecondaryBlob(null);
+                        setExistingProfileImage('');
+                      }}
+                      style={{ position: 'absolute', top: '4px', right: '4px', background: '#e11d48', color: 'white', border: 'none', borderRadius: '50%', width: '26px', height: '26px', cursor: 'pointer', fontWeight: 'bold' }}
+                    >×</button>
                   </div>
                 ) : (
                   <>
@@ -394,13 +514,74 @@ const CreateEvent = () => {
             </div>
           </div>
 
+          {/* EVENT SCHEDULE / TIMELINE */}
+          <div style={{ padding: '1.15rem', background: '#f6f7f9', borderRadius: '1rem', border: '1px solid rgba(9,9,11,0.08)', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <div>
+                <div style={labelStyle}>Event Schedule / Timeline <span style={{ color: '#71717a', fontWeight: 500 }}>(Optional)</span></div>
+                <div style={{ fontSize: '0.76rem', color: '#71717a' }}>Add sub-events like Ceremony, Cocktail Hour, or Dinner.</div>
+              </div>
+              <button
+                type="button"
+                onClick={addScheduleRow}
+                className="studio-btn-light"
+                style={{ padding: '0.45rem 0.85rem', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+              >
+                <Plus size={14} /> Add Item
+              </button>
+            </div>
+
+            {scheduleItems.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                {scheduleItems.map((item, idx) => (
+                  <div key={idx} style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '140px 1fr 1fr auto', gap: '0.55rem', alignItems: 'center' }}>
+                    <input
+                      type="text"
+                      placeholder="e.g. 5:00 PM"
+                      value={item.time}
+                      onChange={(e) => updateScheduleRow(idx, 'time', e.target.value)}
+                      className="studio-input"
+                      style={{ padding: '0.65rem 0.8rem', fontSize: '0.85rem' }}
+                    />
+                    <input
+                      type="text"
+                      placeholder="Moment (e.g. Ceremony)"
+                      value={item.title}
+                      onChange={(e) => updateScheduleRow(idx, 'title', e.target.value)}
+                      className="studio-input"
+                      style={{ padding: '0.65rem 0.8rem', fontSize: '0.85rem' }}
+                    />
+                    <input
+                      type="text"
+                      placeholder="Note / Hall (optional)"
+                      value={item.note || ''}
+                      onChange={(e) => updateScheduleRow(idx, 'note', e.target.value)}
+                      className="studio-input"
+                      style={{ padding: '0.65rem 0.8rem', fontSize: '0.85rem' }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeScheduleRow(idx)}
+                      title="Remove"
+                      style={{ width: '36px', height: '36px', borderRadius: '0.65rem', border: 'none', background: 'rgba(225, 29, 72, 0.1)', color: '#e11d48', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <label style={labelStyle}>Venue Location (Click map to pin)</label>
               <div style={{ display: 'flex', gap: '0.45rem' }}>
-                <button type="button" onClick={handleMyLocation} style={{ padding: '0.35rem 0.75rem', background: '#f6f7f9', border: '1px solid rgba(9,9,11,0.1)', borderRadius: '0.6rem', color: '#10b981', cursor: 'pointer', fontWeight: 600, fontSize: '0.75rem' }}>
-                  My Location
-                </button>
+                {!isEditMode && (
+                  <button type="button" onClick={handleMyLocation} style={{ padding: '0.35rem 0.75rem', background: '#f6f7f9', border: '1px solid rgba(9,9,11,0.1)', borderRadius: '0.6rem', color: '#10b981', cursor: 'pointer', fontWeight: 600, fontSize: '0.75rem' }}>
+                    My Location
+                  </button>
+                )}
                 <button type="button" onClick={toggleMapMode} style={{ padding: '0.35rem 0.75rem', background: '#f6f7f9', border: '1px solid rgba(9,9,11,0.1)', borderRadius: '0.6rem', fontSize: '0.75rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer' }}>
                   <Layers size={13} /> {mapMode === 'standard' ? 'Satellite' : 'Standard'}
                 </button>
@@ -459,7 +640,7 @@ const CreateEvent = () => {
             className="studio-btn-dark"
             style={{ width: '100%', padding: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.55rem', fontSize: '0.95rem' }}
           >
-            {loading ? <Loader2 className="animate-spin" size={18} /> : <>Publish Invitation <ChevronRight size={17} /></>}
+            {loading ? <Loader2 className="animate-spin" size={18} /> : <>{isEditMode ? 'Save Changes' : 'Publish Invitation'} <ChevronRight size={17} /></>}
           </button>
         </form>
       </div>
