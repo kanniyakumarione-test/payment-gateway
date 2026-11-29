@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
-import { motion, useScroll, useTransform, useSpring, useMotionValue, AnimatePresence } from 'framer-motion';
-import { Calendar, Clock, MapPin, User, Phone, Heart, Loader2, Music, Gift, Share2, Map as MapIcon, ChevronDown, Star, Eye, EyeOff, Lock } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Clock, MapPin, User, Phone, Loader2, Share2, Eye, EyeOff, Lock } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { applyInviteSeo } from '../lib/seo';
 
@@ -17,7 +17,7 @@ const EventPreview = () => {
   const [passwordInput, setPasswordInput] = useState('');
   const [passwordError, setPasswordError] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+  const [timeLeft, setTimeLeft] = useState(null);
   const [rsvpData, setRsvpData] = useState({ guest_name: '', guest_count: 1, status: 'attending', dietary_restrictions: 'None', guest_message: '' });
   const [rsvpLoading, setRsvpLoading] = useState(false);
   const [rsvpSuccess, setRsvpSuccess] = useState(false);
@@ -30,17 +30,6 @@ const EventPreview = () => {
   const [uploaderName, setUploaderName] = useState('');
   
   const containerRef = useRef(null);
-  const { scrollYProgress } = useScroll({
-    target: containerRef,
-    offset: ["start start", "end end"]
-  });
-
-  // 3D Transforms
-  const cardRotateX = useTransform(scrollYProgress, [0, 0.5], [0, 10]);
-  const cardRotateY = useTransform(scrollYProgress, [0, 0.5], [0, -5]);
-  const cardScale = useTransform(scrollYProgress, [0, 0.2], [1, 0.95]);
-  const heroOpacity = useTransform(scrollYProgress, [0, 0.3], [1, 0]);
-  const storyScale = useTransform(scrollYProgress, [0.1, 0.4], [0.8, 1]);
 
   useEffect(() => {
     const fetchEvent = async () => {
@@ -84,6 +73,9 @@ const EventPreview = () => {
     if (!event) return;
     
     const targetDate = new Date(`${event.event_date}T${event.event_time || '00:00'}`).getTime();
+    if (Number.isNaN(targetDate)) {
+      return;
+    }
 
     const interval = setInterval(() => {
       const now = new Date().getTime();
@@ -157,10 +149,25 @@ const EventPreview = () => {
 
   const handlePhotoUpload = async (e) => {
     const file = e.target.files[0];
+    e.target.value = '';
     if (!file) return;
 
     if (!uploaderName.trim()) {
       alert("Please enter your name before uploading a photo so the host knows who to thank!");
+      return;
+    }
+
+    const CLOUD_NAME = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
+    const UPLOAD_PRESET = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
+    if (
+      !CLOUD_NAME ||
+      !UPLOAD_PRESET ||
+      CLOUD_NAME.includes('YOUR_') ||
+      UPLOAD_PRESET.includes('YOUR_') ||
+      CLOUD_NAME.includes('your_') ||
+      UPLOAD_PRESET.includes('your_')
+    ) {
+      alert('Photo uploads are not configured yet (Cloudinary keys in .env are still placeholders).');
       return;
     }
 
@@ -170,9 +177,6 @@ const EventPreview = () => {
       const compressedBlob = await compressImage(file);
 
       // 2. Upload to Cloudinary
-      const CLOUD_NAME = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME; 
-      const UPLOAD_PRESET = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
-      
       const data = new FormData();
       data.append('file', compressedBlob, 'guest_memory.jpg');
       data.append('upload_preset', UPLOAD_PRESET);
@@ -199,7 +203,7 @@ const EventPreview = () => {
 
       if (error) throw error;
       alert('Photo uploaded and sent for host approval.');
-    } catch (err) {
+    } catch {
       alert("Failed to upload photo. Please try again.");
     } finally {
       setUploadingPhoto(false);
@@ -221,7 +225,15 @@ const EventPreview = () => {
     </div>
   );
 
-  if (event.expiry_date && new Date(event.expiry_date) < new Date(new Date().setHours(0,0,0,0))) {
+  const isEventExpired = (() => {
+    if (!event.expiry_date) return false;
+    const parts = event.expiry_date.split('-').map(Number);
+    if (parts.length !== 3 || parts.some(Number.isNaN)) return false;
+    const expiryEnd = new Date(parts[0], parts[1] - 1, parts[2], 23, 59, 59, 999);
+    return expiryEnd < new Date();
+  })();
+
+  if (isEventExpired) {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0a0a0a', color: 'white', textAlign: 'center', padding: '2rem' }}>
         <div>
@@ -519,7 +531,7 @@ const EventPreview = () => {
       const ampm = h >= 12 ? 'PM' : 'AM';
       const displayHours = h % 12 || 12;
       return `${displayHours}:${minutes} ${ampm}`;
-    } catch (e) {
+    } catch {
       return timeStr;
     }
   };
@@ -605,7 +617,7 @@ const EventPreview = () => {
       >
       
       {/* 1. CINEMATIC HERO SECTION */}
-      <section style={{ height: '100vh', width: '100vw', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+      <section style={{ height: '100vh', width: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
         <motion.div 
           style={{
             position: 'absolute',
@@ -818,7 +830,7 @@ const EventPreview = () => {
                 whileHover={{ scale: 1.1, rotate: -10, background: accentColor, color: currentTheme.bg }}
                 onClick={() => {
                   if (navigator.share) {
-                    navigator.share({ title: event.title, text: event.description, url: window.location.href });
+                    navigator.share({ title: event.title, text: eventDescription, url: window.location.href }).catch(() => {});
                   } else {
                     navigator.clipboard.writeText(window.location.href);
                     alert('Link Copied! 🔗');
@@ -879,7 +891,7 @@ const EventPreview = () => {
                 }]);
                 if (error) throw error;
                 setRsvpSuccess(true);
-              } catch (err) {
+              } catch {
                 alert('Failed to send RSVP. Please try again.');
               } finally {
                 setRsvpLoading(false);
@@ -888,6 +900,38 @@ const EventPreview = () => {
               <div>
                 <label style={{ display: 'block', marginBottom: '0.75rem', fontWeight: 800, fontSize: '0.875rem', opacity: 0.8, textTransform: 'uppercase', letterSpacing: '0.1em', color: accentColor }}>Guest Name</label>
                 <input required type="text" placeholder="Enter full name" value={rsvpData.guest_name} onChange={e => setRsvpData({...rsvpData, guest_name: e.target.value})} style={{ width: '100%', padding: '1.25rem', background: 'transparent', border: 'none', borderBottom: `2px solid ${currentTheme.glassBorder}`, color: currentTheme.text, outline: 'none', fontSize: '1.5rem', fontFamily: 'Playfair Display', transition: 'border 0.3s' }} onFocus={(e) => e.target.style.borderColor = accentColor} onBlur={(e) => e.target.style.borderColor = currentTheme.glassBorder} />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', marginBottom: '0.75rem', fontWeight: 800, fontSize: '0.875rem', opacity: 0.8, textTransform: 'uppercase', letterSpacing: '0.1em', color: accentColor }}>Will You Attend?</label>
+                <div style={{ display: 'flex', gap: '1rem' }}>
+                  {[
+                    { value: 'attending', label: 'Joyfully Accepts' },
+                    { value: 'declined', label: 'Regretfully Declines' }
+                  ].map((option) => {
+                    const selected = rsvpData.status === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        onClick={() => setRsvpData({ ...rsvpData, status: option.value })}
+                        style={{
+                          flex: 1,
+                          padding: '1rem 1.25rem',
+                          borderRadius: '1rem',
+                          border: `2px solid ${selected ? accentColor : currentTheme.glassBorder}`,
+                          background: selected ? `${accentColor}20` : 'transparent',
+                          color: selected ? accentColor : currentTheme.text,
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          transition: 'all 0.2s ease'
+                        }}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               
               <div>
@@ -955,10 +999,10 @@ const EventPreview = () => {
               variants={{ hidden: { opacity: 0 }, visible: { opacity: 1, transition: { staggerChildren: 0.1 } } }}
               style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '2rem' }}
             >
-              {photos.map(photo => (
+              {photos.map((photo, index) => (
                 <motion.div 
                   variants={{ hidden: { opacity: 0, scale: 0.8 }, visible: { opacity: 1, scale: 1 } }}
-                  whileHover={{ scale: 1.05, y: -10, rotate: Math.random() * 4 - 2 }} 
+                  whileHover={{ scale: 1.05, y: -10, rotate: index % 2 === 0 ? 1.5 : -1.5 }} 
                   transition={{ duration: 0.3 }} 
                   key={photo.id} 
                   style={{ position: 'relative', borderRadius: '2rem', overflow: 'hidden', border: `4px solid ${currentTheme.glassBorder}`, background: currentTheme.glass, aspectRatio: '1', boxShadow: '0 30px 60px rgba(0,0,0,0.3)' }}

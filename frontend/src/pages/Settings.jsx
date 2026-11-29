@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { User, Mail, ShieldCheck, Save, Loader2 } from 'lucide-react';
-import { useToast } from '../context/ToastContext';
+import { useToast } from '../context/useToast';
 import { auth } from '../lib/firebase';
 import { updateProfile } from 'firebase/auth';
 
@@ -9,7 +9,7 @@ const Settings = () => {
   const { showToast } = useToast();
   const [loading, setLoading] = useState(false);
   const user = auth.currentUser;
-  
+
   const [profileData, setProfileData] = useState({
     displayName: user?.displayName || '',
     email: user?.email || '',
@@ -18,15 +18,12 @@ const Settings = () => {
   const handleSave = async (e) => {
     e.preventDefault();
     setLoading(true);
-    
     try {
       if (user) {
-        await updateProfile(user, {
-          displayName: profileData.displayName
-        });
-        showToast('Profile updated successfully! ✨');
+        await updateProfile(user, { displayName: profileData.displayName });
+        showToast('Profile updated ✨');
       }
-    } catch (err) {
+    } catch {
       showToast('Update failed', 'error');
     } finally {
       setLoading(false);
@@ -34,58 +31,89 @@ const Settings = () => {
   };
 
   return (
-    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-      <div style={{ marginBottom: '2.5rem' }}>
-        <h1 style={{ fontSize: '2rem', fontWeight: 900, fontFamily: 'Outfit' }}>Account Settings</h1>
-        <p style={{ color: '#64748b' }}>Manage your KKDesign profile and preferences.</p>
+    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+      <div style={{ marginBottom: '1.75rem' }}>
+        <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#6366f1', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+          Account
+        </span>
+        <h1 style={{ fontSize: '2.15rem', fontWeight: 800, color: '#09090b', marginTop: '0.15rem' }}>Settings</h1>
+        <p style={{ color: '#71717a', fontSize: '0.925rem' }}>Manage your KKDesign Studio profile.</p>
       </div>
 
-      <div style={{ background: 'white', padding: '2.5rem', borderRadius: '2rem', border: '1px solid #e2e8f0', maxWidth: '600px' }}>
-        <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-          
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-            <label style={{ fontWeight: 700, fontSize: '0.875rem' }}>Full Name</label>
+      <div className="studio-card" style={{ padding: '2rem', maxWidth: '560px' }}>
+        <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '1.35rem' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+            <label style={{ fontWeight: 600, fontSize: '0.82rem', color: '#3f3f46' }}>Full Name</label>
             <div style={{ position: 'relative' }}>
-              <User size={18} style={{ position: 'absolute', left: '1rem', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
-              <input 
-                type="text" 
+              <User size={16} style={{ position: 'absolute', left: '0.95rem', top: '50%', transform: 'translateY(-50%)', color: '#71717a' }} />
+              <input
+                type="text"
                 value={profileData.displayName}
-                onChange={(e) => setProfileData({...profileData, displayName: e.target.value})}
-                style={{ width: '100%', padding: '1rem 1rem 1rem 3rem', borderRadius: '1rem', border: '2px solid #f1f5f9', outline: 'none' }}
+                onChange={(e) => setProfileData({ ...profileData, displayName: e.target.value })}
+                className="studio-input"
+                style={{ paddingLeft: '2.75rem' }}
               />
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-            <label style={{ fontWeight: 700, fontSize: '0.875rem' }}>Email Address</label>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+            <label style={{ fontWeight: 600, fontSize: '0.82rem', color: '#3f3f46' }}>Email Address</label>
             <div style={{ position: 'relative' }}>
-              <Mail size={18} style={{ position: 'absolute', left: '1rem', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
-              <input 
-                type="email" 
+              <Mail size={16} style={{ position: 'absolute', left: '0.95rem', top: '50%', transform: 'translateY(-50%)', color: '#71717a' }} />
+              <input
+                type="email"
                 disabled
                 value={profileData.email}
-                style={{ width: '100%', padding: '1rem 1rem 1rem 3rem', borderRadius: '1rem', border: '2px solid #f1f5f9', outline: 'none', background: '#f8fafc', color: '#94a3b8' }}
+                className="studio-input"
+                style={{ paddingLeft: '2.75rem', background: '#f4f4f5', color: '#71717a' }}
               />
             </div>
-            <p style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Email cannot be changed for security.</p>
+            <p style={{ fontSize: '0.75rem', color: '#71717a' }}>Managed by your Google account.</p>
           </div>
 
-          <div style={{ padding: '1.5rem', background: '#f0fdf4', borderRadius: '1.25rem', border: '1px solid #dcfce7', display: 'flex', gap: '1rem', alignItems: 'center' }}>
-            <div style={{ width: '40px', height: '40px', background: 'white', color: '#22c55e', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <ShieldCheck size={24} />
+          <div style={{
+            padding: '1rem 1.15rem',
+            background: 'rgba(16, 185, 129, 0.08)',
+            borderRadius: '0.9rem',
+            border: '1px solid rgba(16, 185, 129, 0.2)',
+            display: 'flex',
+            gap: '0.85rem',
+            alignItems: 'center'
+          }}>
+            <div style={{
+              width: '36px',
+              height: '36px',
+              background: '#ffffff',
+              color: '#10b981',
+              borderRadius: '50%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0
+            }}>
+              <ShieldCheck size={19} />
             </div>
             <div>
-              <div style={{ fontWeight: 800, fontSize: '0.875rem', color: '#166534' }}>Account Verified</div>
-              <div style={{ fontSize: '0.75rem', color: '#166534', opacity: 0.8 }}>Your KKDesign account is active and secure.</div>
+              <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#065f46' }}>Verified Host Account</div>
+              <div style={{ fontSize: '0.78rem', color: '#047857' }}>Your KKDesign Studio account is active.</div>
             </div>
           </div>
 
-          <button 
+          <button
             type="submit"
             disabled={loading}
-            style={{ width: '100%', padding: '1.25rem', background: '#1a1a1a', color: 'white', borderRadius: '1.25rem', fontWeight: 800, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.75rem', marginTop: '1rem' }}
+            className="studio-btn-dark"
+            style={{
+              width: '100%',
+              padding: '0.95rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '0.55rem',
+              marginTop: '0.35rem'
+            }}
           >
-            {loading ? <Loader2 className="animate-spin" /> : <><Save size={20} /> Save Changes</>}
+            {loading ? <Loader2 className="animate-spin" size={18} /> : <><Save size={17} /> Save Changes</>}
           </button>
         </form>
       </div>

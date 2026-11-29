@@ -1,49 +1,58 @@
-import React, { useState, useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Search, Heart, Gift, Eye, Share2, Trash2, Calendar, MapPin, Loader2, Plus, QrCode, Image } from 'lucide-react';
+import { QRCodeCanvas } from 'qrcode.react';
 import { supabase } from '../lib/supabase';
 import { auth } from '../lib/firebase';
-import { useToast } from '../context/ToastContext';
+import { useToast } from '../context/useToast';
 import { useNavigate } from 'react-router-dom';
 
 const MyInvites = () => {
   const [loading, setLoading] = useState(true);
   const [invites, setInvites] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
-  const [activeQrCode, setActiveQrCode] = useState(null); // stores the invite object
+  const [activeQrCode, setActiveQrCode] = useState(null);
   const [activeRsvpEvent, setActiveRsvpEvent] = useState(null);
   const [rsvpList, setRsvpList] = useState([]);
   const [loadingRsvps, setLoadingRsvps] = useState(false);
   const [activeModerationEvent, setActiveModerationEvent] = useState(null);
   const [pendingPhotos, setPendingPhotos] = useState([]);
   const [loadingModeration, setLoadingModeration] = useState(false);
-  const [deleteTargetId, setDeleteTargetId] = useState(null); // Custom confirm modal state
+  const [deleteTargetId, setDeleteTargetId] = useState(null);
+  const qrWrapperRef = useRef(null);
   const { showToast } = useToast();
   const navigate = useNavigate();
 
-  const fetchInvites = async () => {
-    const user = auth.currentUser;
-    if (!user) return;
-
-    try {
-      const { data, error } = await supabase
-        .from('events')
-        .select('*')
-        .eq('user_id', user.uid)
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      setInvites(data || []);
-    } catch (err) {
-      showToast('Failed to load invitations', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchInvites();
-  }, []);
+    let active = true;
+    const loadInvites = async () => {
+      const user = auth.currentUser;
+      if (!user) {
+        if (active) setLoading(false);
+        return;
+      }
+
+      try {
+        const { data, error } = await supabase
+          .from('events')
+          .select('*')
+          .eq('user_id', user.uid)
+          .order('created_at', { ascending: false });
+
+        if (error) throw error;
+        if (active) setInvites(data || []);
+      } catch {
+        if (active) showToast('Failed to load invitations', 'error');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    loadInvites();
+    return () => {
+      active = false;
+    };
+  }, [showToast]);
 
   const fetchRsvps = async (invite) => {
     setActiveRsvpEvent(invite);
@@ -56,7 +65,7 @@ const MyInvites = () => {
         .order('created_at', { ascending: false });
       if (error) throw error;
       setRsvpList(data || []);
-    } catch (err) {
+    } catch {
       showToast('Failed to fetch RSVPs', 'error');
     } finally {
       setLoadingRsvps(false);
@@ -65,13 +74,19 @@ const MyInvites = () => {
 
   const confirmDelete = async () => {
     if (!deleteTargetId) return;
+    const user = auth.currentUser;
+    if (!user) return;
     try {
-      const { error } = await supabase.from('events').delete().eq('id', deleteTargetId);
+      const { error } = await supabase
+        .from('events')
+        .delete()
+        .eq('id', deleteTargetId)
+        .eq('user_id', user.uid);
       if (error) throw error;
-      showToast('Invitation deleted successfully');
+      setInvites(prev => prev.filter(invite => invite.id !== deleteTargetId));
+      showToast('Invitation deleted');
       setDeleteTargetId(null);
-      fetchInvites();
-    } catch (err) {
+    } catch {
       showToast('Delete failed', 'error');
       setDeleteTargetId(null);
     }
@@ -89,7 +104,7 @@ const MyInvites = () => {
         .order('created_at', { ascending: false });
       if (error) throw error;
       setPendingPhotos(data || []);
-    } catch (err) {
+    } catch {
       showToast('Failed to fetch pending photos', 'error');
     } finally {
       setLoadingModeration(false);
@@ -105,7 +120,7 @@ const MyInvites = () => {
       if (error) throw error;
       setPendingPhotos(prev => prev.filter(photo => photo.id !== photoId));
       showToast('Photo approved');
-    } catch (err) {
+    } catch {
       showToast('Approve failed', 'error');
     }
   };
@@ -119,185 +134,219 @@ const MyInvites = () => {
       if (error) throw error;
       setPendingPhotos(prev => prev.filter(photo => photo.id !== photoId));
       showToast('Photo rejected');
-    } catch (err) {
+    } catch {
       showToast('Reject failed', 'error');
     }
   };
 
-  const filteredInvites = invites.filter(invite => 
-    invite.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    invite.type.toLowerCase().includes(searchTerm.toLowerCase())
+  const filteredInvites = invites.filter(invite =>
+    (invite.title || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (invite.type || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
+
+  const actionBtnStyle = {
+    width: '36px',
+    height: '36px',
+    borderRadius: '10px',
+    background: '#f6f7f9',
+    border: '1px solid rgba(9, 9, 11, 0.08)',
+    cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0
+  };
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2.5rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.75rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
-          <h1 style={{ fontSize: '2rem', fontWeight: 900, fontFamily: 'Outfit' }}>My Invitations</h1>
-          <p style={{ color: '#64748b' }}>Manage and share your digital celebrations.</p>
+          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#6366f1', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+            Collection
+          </span>
+          <h1 style={{ fontSize: '2.15rem', fontWeight: 800, color: '#09090b', marginTop: '0.15rem' }}>My Invitations</h1>
+          <p style={{ color: '#71717a', fontSize: '0.925rem' }}>Manage links, QR codes, guest RSVPs, and photo walls.</p>
         </div>
-        <button 
+        <button
           onClick={() => navigate('/dashboard/create')}
-          style={{ padding: '0.75rem 1.5rem', background: '#1a1a1a', color: 'white', borderRadius: '1rem', fontWeight: 700, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+          className="studio-btn-dark"
+          style={{ padding: '0.85rem 1.45rem', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.9rem' }}
         >
-          <Plus size={18} /> New Invite
+          <Plus size={17} /> New Invite
         </button>
       </div>
 
-      {/* Search Bar */}
-      <div style={{ background: 'white', padding: '1rem', borderRadius: '1.25rem', border: '1px solid #e2e8f0', marginBottom: '2rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
-        <Search size={20} color="#94a3b8" />
-        <input 
-          type="text" 
-          placeholder="Search your invitations..." 
+      <div className="studio-card" style={{ padding: '0.8rem 1.1rem', marginBottom: '1.75rem', display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
+        <Search size={17} color="#71717a" />
+        <input
+          type="text"
+          placeholder="Search invitations by title or occasion..."
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
-          style={{ width: '100%', border: 'none', outline: 'none', fontWeight: 600, fontSize: '1rem' }}
+          style={{ width: '100%', border: 'none', outline: 'none', fontWeight: 500, fontSize: '0.925rem', background: 'transparent', color: '#09090b' }}
         />
       </div>
 
       {loading ? (
         <div style={{ padding: '4rem', textAlign: 'center' }}>
-          <Loader2 className="animate-spin" size={48} color="var(--primary)" />
+          <Loader2 className="animate-spin" size={38} color="#6366f1" style={{ margin: '0 auto' }} />
         </div>
       ) : filteredInvites.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '6rem 2rem', background: 'white', borderRadius: '2rem', border: '1px dashed #e2e8f0' }}>
-          
-          <h3 style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>No Celebrations Found</h3>
-          <p style={{ color: '#64748b', marginBottom: '2rem' }}>You haven't created any digital invitations yet.</p>
-          <button onClick={() => navigate('/dashboard/create')} style={{ padding: '1rem 2rem', background: 'var(--primary)', color: 'white', border: 'none', borderRadius: '1rem', fontWeight: 700, cursor: 'pointer' }}>Create First Invite</button>
+        <div className="studio-card" style={{ textAlign: 'center', padding: '4.5rem 2rem', borderStyle: 'dashed' }}>
+          <h3 style={{ fontSize: '1.4rem', fontWeight: 700, marginBottom: '0.45rem' }}>No Invitations Found</h3>
+          <p style={{ color: '#71717a', marginBottom: '1.5rem' }}>Create your first digital suite to start collecting RSVPs.</p>
+          <button onClick={() => navigate('/dashboard/create')} className="studio-btn-dark" style={{ padding: '0.85rem 1.6rem' }}>
+            Create First Invite
+          </button>
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(350px, 1fr))', gap: '1.5rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 310px), 1fr))', gap: '1rem' }}>
           {filteredInvites.map((invite) => (
-            <motion.div 
+            <motion.div
               key={invite.id}
-              whileHover={{ y: -5 }}
-              style={{ background: 'white', padding: '1.5rem', borderRadius: '2rem', border: '1px solid #f1f5f9', boxShadow: '0 10px 30px rgba(0,0,0,0.02)' }}
+              whileHover={{ y: -3 }}
+              className="studio-card"
+              style={{ padding: '1.4rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1.5rem' }}>
-                <div style={{ width: '56px', height: '56px', background: invite.type === 'Wedding' ? '#fff0f0' : '#f0f9ff', color: invite.type === 'Wedding' ? '#ff6b6b' : '#0ea5e9', borderRadius: '1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  {invite.type === 'Wedding' ? <Heart size={28} /> : <Gift size={28} />}
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1.15rem', gap: '0.75rem' }}>
+                  <div style={{
+                    width: '46px',
+                    height: '46px',
+                    background: invite.type === 'Wedding' ? 'rgba(236, 72, 153, 0.1)' : 'rgba(99, 102, 241, 0.1)',
+                    color: invite.type === 'Wedding' ? '#ec4899' : '#6366f1',
+                    borderRadius: '12px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0
+                  }}>
+                    {invite.type === 'Wedding' ? <Heart size={21} /> : <Gift size={21} />}
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '0.38rem' }}>
+                    <button onClick={() => window.open(`/invite/${invite.id}`, '_blank')} title="Preview" style={{ ...actionBtnStyle, color: '#52525b' }}><Eye size={16} /></button>
+                    <button onClick={() => fetchRsvps(invite)} title="View RSVPs" style={{ ...actionBtnStyle, color: '#6366f1' }}><Heart size={16} /></button>
+                    <button onClick={() => fetchPendingPhotos(invite)} title="Moderate Photos" style={{ ...actionBtnStyle, color: '#10b981' }}><Image size={16} /></button>
+                    <button onClick={() => { navigator.clipboard.writeText(`${window.location.origin}/invite/${invite.id}`); showToast('Link copied to clipboard'); }} title="Copy Link" style={{ ...actionBtnStyle, color: '#52525b' }}><Share2 size={16} /></button>
+                    <button onClick={() => setActiveQrCode(invite)} title="QR Code" style={{ ...actionBtnStyle, color: '#09090b' }}><QrCode size={16} /></button>
+                    <button onClick={() => setDeleteTargetId(invite.id)} title="Delete" style={{ ...actionBtnStyle, background: 'rgba(244, 63, 94, 0.08)', borderColor: 'rgba(244, 63, 94, 0.18)', color: '#e11d48' }}><Trash2 size={16} /></button>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '0.5rem', maxWidth: '190px' }}>
-                  <button onClick={() => window.open(`/invite/${invite.id}`, '_blank')} title="Preview" style={{ width: '38px', height: '38px', borderRadius: '0.75rem', background: '#f8fafc', border: '1px solid #f1f5f9', cursor: 'pointer', color: '#64748b', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Eye size={18} /></button>
-                  <button onClick={() => fetchRsvps(invite)} title="View RSVPs" style={{ width: '38px', height: '38px', borderRadius: '0.75rem', background: '#f8fafc', border: '1px solid #f1f5f9', cursor: 'pointer', color: '#6366f1', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Heart size={18} /></button>
-                  <button onClick={() => fetchPendingPhotos(invite)} title="Moderate Photos" style={{ width: '38px', height: '38px', borderRadius: '0.75rem', background: '#f8fafc', border: '1px solid #f1f5f9', cursor: 'pointer', color: '#0ea5e9', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Image size={18} /></button>
-                  <button onClick={() => { navigator.clipboard.writeText(`${window.location.origin}/invite/${invite.id}`); showToast('Link Copied! 📋'); }} title="Share Link" style={{ padding: '0.625rem', borderRadius: '0.75rem', background: '#f8fafc', border: '1px solid #f1f5f9', cursor: 'pointer', color: '#64748b' }}><Share2 size={18} /></button>
-                  <button onClick={() => setActiveQrCode(invite)} title="Get QR Code" style={{ width: '38px', height: '38px', borderRadius: '0.75rem', background: '#f8fafc', border: '1px solid #f1f5f9', cursor: 'pointer', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><QrCode size={18} /></button>
-                  <button onClick={() => setDeleteTargetId(invite.id)} title="Delete" style={{ width: '38px', height: '38px', borderRadius: '0.75rem', background: '#fef2f2', border: '1px solid #fee2e2', cursor: 'pointer', color: '#ef4444', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Trash2 size={18} /></button>
+
+                <h3 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.65rem', color: '#09090b' }}>{invite.title}</h3>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', marginBottom: '1.15rem', color: '#71717a', fontSize: '0.84rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <Calendar size={14} color="#6366f1" /> {new Date(invite.event_date).toLocaleDateString(undefined, { dateStyle: 'long' })}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <MapPin size={14} color="#ec4899" /> {(invite.venue || 'Venue TBA').slice(0, 40)}{invite.venue && invite.venue.length > 40 ? '...' : ''}
+                  </div>
                 </div>
               </div>
 
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 900, marginBottom: '1rem' }}>{invite.title}</h3>
-              
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.5rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', color: '#64748b', fontSize: '0.875rem', fontWeight: 600 }}>
-                  <Calendar size={16} /> {new Date(invite.event_date).toLocaleDateString(undefined, { dateStyle: 'long' })}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', color: '#64748b', fontSize: '0.875rem', fontWeight: 600 }}>
-                  <MapPin size={16} /> {invite.venue.slice(0, 40)}...
-                </div>
-              </div>
-
-              <div style={{ padding: '1rem', background: '#f8fafc', borderRadius: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase' }}>{invite.type}</span>
-                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#ff6b6b' }}>Link Active ✨</span>
+              <div style={{ padding: '0.7rem 0.95rem', background: '#f6f7f9', borderRadius: '0.85rem', border: '1px solid rgba(9,9,11,0.05)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#71717a', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{invite.type}</span>
+                <span style={{ fontSize: '0.74rem', fontWeight: 600, color: '#10b981' }}>● Live</span>
               </div>
             </motion.div>
           ))}
         </div>
       )}
 
-      {/* QR Code Modal */}
       {activeQrCode && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(10px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem' }}>
-          <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} style={{ background: 'white', padding: '3rem', borderRadius: '2rem', textAlign: 'center', maxWidth: '400px', width: '100%', position: 'relative' }}>
-            <button onClick={() => setActiveQrCode(null)} style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: '#64748b' }}>×</button>
-            <h2 style={{ fontSize: '1.5rem', fontWeight: 900, marginBottom: '0.5rem' }}>Printable QR Code</h2>
-            <p style={{ color: '#64748b', fontSize: '0.875rem', marginBottom: '2rem' }}>Guests can scan this code to open the invitation instantly.</p>
-            
-            <div style={{ padding: '1.5rem', background: '#f8fafc', borderRadius: '1.5rem', border: '2px dashed #cbd5e1', display: 'inline-block', marginBottom: '2rem' }}>
-              <img 
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(`${window.location.origin}/invite/${activeQrCode.id}`)}`} 
-                alt="Invitation QR Code" 
-                style={{ width: '200px', height: '200px', borderRadius: '0.5rem' }}
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,19,18,0.75)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem' }}>
+          <motion.div initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="studio-card" style={{ padding: '2.5rem', textAlign: 'center', maxWidth: '400px', width: '100%', position: 'relative' }}>
+            <button onClick={() => setActiveQrCode(null)} style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: '#78716c' }}>×</button>
+            <h2 style={{ fontSize: '1.85rem', fontWeight: 700, marginBottom: '0.4rem' }}>Printable QR Code</h2>
+            <p style={{ color: '#6b655e', fontSize: '0.875rem', marginBottom: '1.75rem' }}>Guests can scan to open the invitation directly.</p>
+
+            <div ref={qrWrapperRef} style={{ padding: '1.25rem', background: '#faf8f5', borderRadius: '1.25rem', border: '1px dashed rgba(20,19,18,0.2)', display: 'inline-block', marginBottom: '1.75rem' }}>
+              <QRCodeCanvas
+                value={`${window.location.origin}/invite/${activeQrCode.id}`}
+                size={240}
+                bgColor="#ffffff"
+                fgColor="#141312"
+                level="H"
+                includeMargin={true}
+                style={{ width: '190px', height: '190px', borderRadius: '0.5rem' }}
               />
             </div>
 
-            <button 
+            <button
               onClick={() => {
+                const canvas = qrWrapperRef.current?.querySelector('canvas');
+                if (!canvas) return;
                 const link = document.createElement('a');
-                link.href = `https://api.qrserver.com/v1/create-qr-code/?size=600x600&data=${encodeURIComponent(`${window.location.origin}/invite/${activeQrCode.id}`)}`;
-                link.download = `QR_${activeQrCode.title}.png`;
-                link.target = '_blank';
+                link.href = canvas.toDataURL('image/png');
+                link.download = `QR_${(activeQrCode.title || 'invite').replace(/[^a-z0-9]/gi, '_')}.png`;
                 document.body.appendChild(link);
                 link.click();
                 document.body.removeChild(link);
               }}
-              style={{ width: '100%', padding: '1rem', background: '#1a1a1a', color: 'white', border: 'none', borderRadius: '1rem', fontWeight: 800, cursor: 'pointer' }}
+              className="studio-btn-dark"
+              style={{ width: '100%', padding: '0.95rem' }}
             >
-              Download High-Res QR
+              Download PNG QR
             </button>
           </motion.div>
         </div>
       )}
 
-      {/* RSVP Modal */}
       {activeRsvpEvent && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(10px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem' }}>
-          <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} style={{ background: 'white', padding: '2.5rem', borderRadius: '2rem', maxWidth: '600px', width: '100%', position: 'relative', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
-            <button onClick={() => setActiveRsvpEvent(null)} style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: '#64748b' }}>×</button>
-            <h2 style={{ fontSize: '1.5rem', fontWeight: 900, marginBottom: '0.5rem', paddingRight: '2rem' }}>Guest List: {activeRsvpEvent.title}</h2>
-            
-            <div style={{ display: 'flex', gap: '1rem', marginBottom: '2rem' }}>
-              <div style={{ padding: '1rem', background: '#f0fdf4', borderRadius: '1rem', flex: 1 }}>
-                <div style={{ fontSize: '2rem', fontWeight: 900, color: '#16a34a' }}>
-                  {rsvpList.filter(r => r.status === 'attending').reduce((acc, curr) => acc + curr.guest_count, 0)}
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,19,18,0.75)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem' }}>
+          <motion.div initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="studio-card" style={{ padding: '2.25rem', maxWidth: '600px', width: '100%', position: 'relative', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
+            <button onClick={() => setActiveRsvpEvent(null)} style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: '#78716c' }}>×</button>
+            <h2 style={{ fontSize: '1.85rem', fontWeight: 700, marginBottom: '1rem', paddingRight: '2rem' }}>Guest List: {activeRsvpEvent.title}</h2>
+
+            <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem' }}>
+              <div style={{ padding: '1rem', background: 'rgba(15, 118, 110, 0.08)', borderRadius: '1rem', flex: 1 }}>
+                <div style={{ fontSize: '2rem', fontWeight: 700, fontFamily: 'Cormorant Garamond, serif', color: '#0f766e' }}>
+                  {rsvpList.filter(r => r.status === 'attending').reduce((acc, curr) => acc + (Number(curr.guest_count) || 0), 0)}
                 </div>
-                <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#15803d', textTransform: 'uppercase' }}>Attending</div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#0f766e', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Attending</div>
               </div>
-              <div style={{ padding: '1rem', background: '#fef2f2', borderRadius: '1rem', flex: 1 }}>
-                <div style={{ fontSize: '2rem', fontWeight: 900, color: '#dc2626' }}>
-                  {rsvpList.filter(r => r.status === 'declined').reduce((acc, curr) => acc + curr.guest_count, 0)}
+              <div style={{ padding: '1rem', background: 'rgba(159, 18, 57, 0.08)', borderRadius: '1rem', flex: 1 }}>
+                <div style={{ fontSize: '2rem', fontWeight: 700, fontFamily: 'Cormorant Garamond, serif', color: '#9f1239' }}>
+                  {rsvpList.filter(r => r.status === 'declined').reduce((acc, curr) => acc + (Number(curr.guest_count) || 0), 0)}
                 </div>
-                <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#b91c1c', textTransform: 'uppercase' }}>Declined</div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#9f1239', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Declined</div>
               </div>
             </div>
 
-            <div style={{ overflowY: 'auto', flex: 1, paddingRight: '0.5rem' }}>
+            <div style={{ overflowY: 'auto', flex: 1, paddingRight: '0.25rem' }}>
               {loadingRsvps ? (
-                <div style={{ textAlign: 'center', padding: '2rem' }}><Loader2 className="animate-spin" size={32} color="#6366f1" style={{ margin: '0 auto' }} /></div>
+                <div style={{ textAlign: 'center', padding: '2rem' }}><Loader2 className="animate-spin" size={32} color="#b8860b" style={{ margin: '0 auto' }} /></div>
               ) : rsvpList.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>No RSVPs received yet.</div>
+                <div style={{ textAlign: 'center', padding: '2rem', color: '#78716c' }}>No RSVPs received yet.</div>
               ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
                   {rsvpList.map(rsvp => (
-                    <div key={rsvp.id} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '1rem', background: '#f8fafc', borderRadius: '1rem', border: '1px solid #f1f5f9' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                    <div key={rsvp.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', padding: '1rem', background: '#faf8f5', borderRadius: '1rem', border: '1px solid rgba(20,19,18,0.07)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
                         <div>
-                          <div style={{ fontWeight: 800, color: '#0f172a' }}>{rsvp.guest_name}</div>
-                          <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.25rem' }}>{new Date(rsvp.created_at).toLocaleDateString()}</div>
+                          <div style={{ fontWeight: 700, color: '#141312' }}>{rsvp.guest_name}</div>
+                          <div style={{ fontSize: '0.75rem', color: '#78716c', marginTop: '0.15rem' }}>{new Date(rsvp.created_at).toLocaleDateString()}</div>
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                          <div style={{ padding: '0.25rem 0.75rem', background: 'white', borderRadius: '100px', fontSize: '0.875rem', fontWeight: 700 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                          <span style={{ padding: '0.25rem 0.65rem', background: '#ffffff', borderRadius: '999px', fontSize: '0.8rem', fontWeight: 700, border: '1px solid rgba(20,19,18,0.08)' }}>
                             {rsvp.guest_count} {rsvp.guest_count === 1 ? 'Guest' : 'Guests'}
-                          </div>
-                          <div style={{ padding: '0.25rem 0.75rem', background: rsvp.status === 'attending' ? '#dcfce7' : '#fee2e2', color: rsvp.status === 'attending' ? '#16a34a' : '#dc2626', borderRadius: '100px', fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase' }}>
+                          </span>
+                          <span style={{ padding: '0.25rem 0.65rem', background: rsvp.status === 'attending' ? 'rgba(15, 118, 110, 0.12)' : 'rgba(159, 18, 57, 0.12)', color: rsvp.status === 'attending' ? '#0f766e' : '#9f1239', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase' }}>
                             {rsvp.status}
-                          </div>
+                          </span>
                         </div>
                       </div>
-                      
-                      {(rsvp.dietary_restrictions && rsvp.dietary_restrictions !== 'None' || rsvp.guest_message) && (
-                        <div style={{ paddingTop: '0.75rem', borderTop: '1px dashed #e2e8f0', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+
+                      {((rsvp.dietary_restrictions && rsvp.dietary_restrictions !== 'None') || rsvp.guest_message) && (
+                        <div style={{ paddingTop: '0.65rem', borderTop: '1px dashed rgba(20,19,18,0.1)', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                           {rsvp.dietary_restrictions && rsvp.dietary_restrictions !== 'None' && (
-                            <div style={{ fontSize: '0.875rem', color: '#64748b' }}>
-                              <span style={{ fontWeight: 700, color: '#475569' }}>Dietary:</span> {rsvp.dietary_restrictions}
+                            <div style={{ fontSize: '0.85rem', color: '#57534e' }}>
+                              <strong>Dietary:</strong> {rsvp.dietary_restrictions}
                             </div>
                           )}
                           {rsvp.guest_message && (
-                            <div style={{ fontSize: '0.875rem', color: '#64748b', fontStyle: 'italic', background: 'white', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #f1f5f9' }}>
+                            <div style={{ fontSize: '0.85rem', color: '#57534e', fontStyle: 'italic', background: '#ffffff', padding: '0.65rem 0.85rem', borderRadius: '0.6rem', border: '1px solid rgba(20,19,18,0.06)' }}>
                               "{rsvp.guest_message}"
                             </div>
                           )}
@@ -312,31 +361,30 @@ const MyInvites = () => {
         </div>
       )}
 
-      {/* Photo Moderation Modal */}
       {activeModerationEvent && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(10px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem' }}>
-          <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} style={{ background: 'white', padding: '2.5rem', borderRadius: '2rem', maxWidth: '800px', width: '100%', position: 'relative', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
-            <button onClick={() => setActiveModerationEvent(null)} style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: '#64748b' }}>×</button>
-            <h2 style={{ fontSize: '1.5rem', fontWeight: 900, marginBottom: '0.5rem', paddingRight: '2rem' }}>Photo Moderation: {activeModerationEvent.title}</h2>
-            <p style={{ color: '#64748b', fontSize: '0.875rem', marginBottom: '1.5rem' }}>Approve photos to publish them on the event memory wall.</p>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,19,18,0.75)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem' }}>
+          <motion.div initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="studio-card" style={{ padding: '2.25rem', maxWidth: '780px', width: '100%', position: 'relative', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
+            <button onClick={() => setActiveModerationEvent(null)} style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: '#78716c' }}>×</button>
+            <h2 style={{ fontSize: '1.85rem', fontWeight: 700, marginBottom: '0.35rem', paddingRight: '2rem' }}>Photo Moderation: {activeModerationEvent.title}</h2>
+            <p style={{ color: '#6b655e', fontSize: '0.875rem', marginBottom: '1.25rem' }}>Approve guest photos to publish them to the event memory wall.</p>
 
-            <div style={{ overflowY: 'auto', flex: 1, paddingRight: '0.5rem' }}>
+            <div style={{ overflowY: 'auto', flex: 1 }}>
               {loadingModeration ? (
-                <div style={{ textAlign: 'center', padding: '2rem' }}><Loader2 className="animate-spin" size={32} color="#6366f1" style={{ margin: '0 auto' }} /></div>
+                <div style={{ textAlign: 'center', padding: '2rem' }}><Loader2 className="animate-spin" size={32} color="#b8860b" style={{ margin: '0 auto' }} /></div>
               ) : pendingPhotos.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>No pending photos.</div>
+                <div style={{ textAlign: 'center', padding: '2rem', color: '#78716c' }}>No pending photos.</div>
               ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '1rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '1rem' }}>
                   {pendingPhotos.map((photo) => (
-                    <div key={photo.id} style={{ border: '1px solid #e2e8f0', borderRadius: '1rem', overflow: 'hidden', background: '#f8fafc' }}>
-                      <img src={photo.image_url} alt="Pending guest upload" style={{ width: '100%', height: '180px', objectFit: 'cover' }} />
-                      <div style={{ padding: '0.75rem' }}>
-                        <div style={{ fontSize: '0.75rem', color: '#64748b', marginBottom: '0.75rem' }}>
-                          Uploaded by: <strong>{photo.uploaded_by_name || 'Guest'}</strong>
+                    <div key={photo.id} style={{ border: '1px solid rgba(20,19,18,0.1)', borderRadius: '1rem', overflow: 'hidden', background: '#faf8f5' }}>
+                      <img src={photo.image_url} alt="Pending guest upload" style={{ width: '100%', height: '175px', objectFit: 'cover' }} />
+                      <div style={{ padding: '0.85rem' }}>
+                        <div style={{ fontSize: '0.78rem', color: '#6b655e', marginBottom: '0.75rem' }}>
+                          By <strong>{photo.uploaded_by_name || 'Guest'}</strong>
                         </div>
                         <div style={{ display: 'flex', gap: '0.5rem' }}>
-                          <button onClick={() => approvePhoto(photo.id)} style={{ flex: 1, padding: '0.5rem', background: '#22c55e', color: 'white', border: 'none', borderRadius: '0.75rem', fontWeight: 700, cursor: 'pointer' }}>Approve</button>
-                          <button onClick={() => rejectPhoto(photo.id)} style={{ flex: 1, padding: '0.5rem', background: '#ef4444', color: 'white', border: 'none', borderRadius: '0.75rem', fontWeight: 700, cursor: 'pointer' }}>Reject</button>
+                          <button onClick={() => approvePhoto(photo.id)} style={{ flex: 1, padding: '0.5rem', background: '#0f766e', color: 'white', border: 'none', borderRadius: '0.65rem', fontWeight: 700, cursor: 'pointer' }}>Approve</button>
+                          <button onClick={() => rejectPhoto(photo.id)} style={{ flex: 1, padding: '0.5rem', background: '#9f1239', color: 'white', border: 'none', borderRadius: '0.65rem', fontWeight: 700, cursor: 'pointer' }}>Reject</button>
                         </div>
                       </div>
                     </div>
@@ -348,30 +396,19 @@ const MyInvites = () => {
         </div>
       )}
 
-      {/* Custom Delete Confirmation Modal */}
       {deleteTargetId && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(5px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100, padding: '1rem' }}>
-          <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} style={{ background: 'white', padding: '2.5rem', borderRadius: '2rem', textAlign: 'center', maxWidth: '400px', width: '100%' }}>
-            <div style={{ width: '60px', height: '60px', background: '#fef2f2', color: '#ef4444', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem' }}>
-              <Trash2 size={30} />
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,19,18,0.65)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100, padding: '1rem' }}>
+          <motion.div initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="studio-card" style={{ padding: '2.25rem', textAlign: 'center', maxWidth: '400px', width: '100%' }}>
+            <div style={{ width: '56px', height: '56px', background: 'rgba(159, 18, 57, 0.1)', color: '#9f1239', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.25rem' }}>
+              <Trash2 size={26} />
             </div>
-            <h2 style={{ fontSize: '1.5rem', fontWeight: 900, marginBottom: '0.5rem' }}>Delete Invitation?</h2>
-            <p style={{ color: '#64748b', fontSize: '0.875rem', marginBottom: '2rem', lineHeight: '1.5' }}>
-              Are you sure you want to permanently delete this invitation? This action cannot be undone and guests will no longer be able to access the page or RSVP.
+            <h2 style={{ fontSize: '1.75rem', fontWeight: 700, marginBottom: '0.5rem' }}>Delete Invitation?</h2>
+            <p style={{ color: '#6b655e', fontSize: '0.875rem', marginBottom: '1.75rem', lineHeight: 1.6 }}>
+              This permanently removes the invitation link, guest RSVPs, and access to the event page.
             </p>
-            <div style={{ display: 'flex', gap: '1rem' }}>
-              <button 
-                onClick={() => setDeleteTargetId(null)} 
-                style={{ flex: 1, padding: '1rem', background: '#f1f5f9', color: '#475569', border: 'none', borderRadius: '1rem', fontWeight: 800, cursor: 'pointer' }}
-              >
-                Cancel
-              </button>
-              <button 
-                onClick={confirmDelete} 
-                style={{ flex: 1, padding: '1rem', background: '#ef4444', color: 'white', border: 'none', borderRadius: '1rem', fontWeight: 800, cursor: 'pointer' }}
-              >
-                Delete
-              </button>
+            <div style={{ display: 'flex', gap: '0.85rem' }}>
+              <button onClick={() => setDeleteTargetId(null)} style={{ flex: 1, padding: '0.85rem', background: '#f3efe8', color: '#141312', border: 'none', borderRadius: '999px', fontWeight: 700, cursor: 'pointer' }}>Cancel</button>
+              <button onClick={confirmDelete} style={{ flex: 1, padding: '0.85rem', background: '#9f1239', color: 'white', border: 'none', borderRadius: '999px', fontWeight: 700, cursor: 'pointer' }}>Delete</button>
             </div>
           </motion.div>
         </div>

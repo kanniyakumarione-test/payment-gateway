@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 const FLAMES = [
@@ -124,7 +124,7 @@ const FlamesGame = ({ theme }) => {
 
     const canvas = await html2canvas(node, {
       scale: 2,
-      backgroundColor: '#fff1f2',
+      backgroundColor: theme?.cardBg || '#18181b',
       useCORS: true,
       ignoreElements: (element) => element?.dataset?.captureExclude === 'true',
     });
@@ -248,50 +248,101 @@ const FlamesGame = ({ theme }) => {
   };
 
   return (
-    <section style={{ padding: '5rem 5%', background: 'linear-gradient(180deg, #fff, #fff6f6)' }}>
+    <section style={{ padding: isMobile ? '1.5rem 1rem 2rem' : '2rem 2.25rem 2.5rem', background: 'transparent' }}>
       <div
         ref={shareCardRef}
         style={{
           maxWidth: '980px',
           margin: '0 auto',
-          borderRadius: isMobile ? '1.4rem' : '2rem',
-          border: `1px solid ${theme?.glassBorder || '#f3d6d6'}`,
-          background: theme?.inputBg || '#fff',
+          borderRadius: isMobile ? '1.15rem' : '1.35rem',
+          border: `1px solid ${theme?.glassBorder || 'rgba(255,255,255,0.1)'}`,
+          background: theme?.glass || 'rgba(255,255,255,0.03)',
           overflow: 'hidden',
         }}
       >
-        <div style={{ padding: isMobile ? '1.15rem 1rem 0.85rem' : '1.5rem 1.5rem 1rem' }}>
-          <div style={{ fontSize: '0.75rem', fontWeight: 800, letterSpacing: '0.12em', color: '#fb7185', marginBottom: '0.35rem' }}>
-            PARTY MINI GAME
+        <div style={{ padding: isMobile ? '1.15rem 1rem 0.65rem' : '1.5rem 1.5rem 0.75rem' }}>
+          <div style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.14em', color: '#f472b6', marginBottom: '0.3rem', textTransform: 'uppercase' }}>
+            Party Mini Game
           </div>
-          <h2 style={{ margin: 0, fontSize: isMobile ? '1.7rem' : '2rem', fontWeight: 900, color: theme?.text || '#111827' }}>
+          <h3 style={{ margin: 0, fontSize: isMobile ? '1.45rem' : '1.75rem', fontWeight: 800, color: theme?.text || '#fafafa' }}>
             FLAMES Game
-          </h2>
+          </h3>
         </div>
 
-        <div style={{ padding: isMobile ? '0.85rem 1rem 1rem' : '1rem 1.5rem 1.5rem' }}>
-          <form onSubmit={handleReveal} style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr auto', gap: '0.7rem' }}>
-            <input aria-label="First name for FLAMES" value={nameA} onChange={(e) => setNameA(e.target.value)} placeholder="First name" style={{ padding: '0.9rem 1rem', borderRadius: '0.8rem', border: `1px solid ${theme?.glassBorder || '#f1d4d4'}` }} />
-            <input aria-label="Second name for FLAMES" value={nameB} onChange={(e) => setNameB(e.target.value)} placeholder="Second name" style={{ padding: '0.9rem 1rem', borderRadius: '0.8rem', border: `1px solid ${theme?.glassBorder || '#f1d4d4'}` }} />
-            <button type="submit" disabled={running} style={{ padding: '0.9rem 1.15rem', borderRadius: '0.8rem', border: 'none', background: running ? '#fb7185' : (theme?.primary || '#f43f5e'), color: '#fff', fontWeight: 800, cursor: 'pointer', width: isMobile ? '100%' : 'auto' }}>
+        <div style={{ padding: isMobile ? '0.85rem 1rem 1.15rem' : '0.85rem 1.5rem 1.5rem' }}>
+          <form onSubmit={handleReveal} style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr auto', gap: '0.75rem' }}>
+            <input
+              aria-label="First name for FLAMES"
+              value={nameA}
+              onChange={(e) => setNameA(e.target.value)}
+              placeholder="First name"
+              style={{
+                padding: '0.85rem 1rem',
+                borderRadius: '0.8rem',
+                border: `1px solid ${theme?.glassBorder || 'rgba(255,255,255,0.12)'}`,
+                background: theme?.inputBg || 'rgba(255,255,255,0.06)',
+                color: theme?.inputText || '#fafafa',
+                outline: 'none',
+                fontSize: '0.925rem'
+              }}
+            />
+            <input
+              aria-label="Second name for FLAMES"
+              value={nameB}
+              onChange={(e) => setNameB(e.target.value)}
+              placeholder="Second name"
+              style={{
+                padding: '0.85rem 1rem',
+                borderRadius: '0.8rem',
+                border: `1px solid ${theme?.glassBorder || 'rgba(255,255,255,0.12)'}`,
+                background: theme?.inputBg || 'rgba(255,255,255,0.06)',
+                color: theme?.inputText || '#fafafa',
+                outline: 'none',
+                fontSize: '0.925rem'
+              }}
+            />
+            <button
+              type="submit"
+              disabled={running}
+              style={{
+                padding: '0.85rem 1.4rem',
+                borderRadius: '0.8rem',
+                border: 'none',
+                background: running ? '#ec4899' : (theme?.primary || '#6366f1'),
+                color: '#fff',
+                fontWeight: 700,
+                cursor: 'pointer',
+                width: isMobile ? '100%' : 'auto',
+                fontSize: '0.925rem'
+              }}
+            >
               {running ? 'Revealing...' : 'Reveal'}
             </button>
           </form>
           {error && (
-            <div role="alert" style={{ marginTop: '0.6rem', color: '#b91c1c', fontWeight: 700 }}>
+            <div role="alert" style={{ marginTop: '0.7rem', color: '#fb7185', fontWeight: 600, fontSize: '0.875rem' }}>
               {error}
             </div>
           )}
 
-          <div style={{ marginTop: '0.85rem', padding: '0.75rem 0.9rem', borderRadius: '0.7rem', background: '#fff1f2', color: '#9f1239', fontWeight: 700 }}>
+          <div style={{
+            marginTop: '0.9rem',
+            padding: '0.75rem 1rem',
+            borderRadius: '0.75rem',
+            background: 'rgba(129, 140, 248, 0.1)',
+            border: '1px solid rgba(129, 140, 248, 0.2)',
+            color: theme?.text || '#e4e4e7',
+            fontWeight: 600,
+            fontSize: '0.875rem'
+          }}>
             {status}
           </div>
 
           {cutData && (
-            <div style={{ marginTop: '0.85rem', display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1.2fr 1fr', gap: '0.75rem' }}>
-              <div style={{ border: '1px solid #f8e4e4', borderRadius: '0.9rem', padding: '0.8rem' }}>
-                <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.1em', color: '#9ca3af', marginBottom: '0.4rem' }}>LETTER CUTTING</div>
-                <div style={{ marginBottom: '0.4rem', wordBreak: 'break-word' }}>
+            <div style={{ marginTop: '0.9rem', display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1.2fr 1fr', gap: '0.75rem' }}>
+              <div style={{ border: `1px solid ${theme?.glassBorder || 'rgba(255,255,255,0.1)'}`, borderRadius: '0.9rem', padding: '0.9rem', background: 'rgba(255,255,255,0.02)' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.1em', color: '#a1a1aa', marginBottom: '0.45rem' }}>LETTER CUTTING</div>
+                <div style={{ marginBottom: '0.4rem', wordBreak: 'break-word', color: theme?.text || '#fafafa' }}>
                   {cutData.a.map((x) => (
                     <motion.span
                       key={`a-${x.i}`}
@@ -299,10 +350,10 @@ const FlamesGame = ({ theme }) => {
                       animate={cutPhase && x.cut ? { opacity: 0.35 } : { opacity: 1 }}
                       transition={{ duration: 0.5, delay: x.i * 0.12 }}
                       style={{
-                        marginRight: '0.22rem',
+                        marginRight: '0.24rem',
                         fontWeight: 800,
                         textDecoration: cutPhase && x.cut ? 'line-through' : 'none',
-                        textDecorationColor: '#ef4444',
+                        textDecorationColor: '#f43f5e',
                         textDecorationThickness: '2px',
                       }}
                     >
@@ -310,7 +361,7 @@ const FlamesGame = ({ theme }) => {
                     </motion.span>
                   ))}
                 </div>
-                <div style={{ wordBreak: 'break-word' }}>
+                <div style={{ wordBreak: 'break-word', color: theme?.text || '#fafafa' }}>
                   {cutData.b.map((x) => (
                     <motion.span
                       key={`b-${x.i}`}
@@ -318,10 +369,10 @@ const FlamesGame = ({ theme }) => {
                       animate={cutPhase && x.cut ? { opacity: 0.35 } : { opacity: 1 }}
                       transition={{ duration: 0.5, delay: x.i * 0.12 + 0.25 }}
                       style={{
-                        marginRight: '0.22rem',
+                        marginRight: '0.24rem',
                         fontWeight: 800,
                         textDecoration: cutPhase && x.cut ? 'line-through' : 'none',
-                        textDecorationColor: '#ef4444',
+                        textDecorationColor: '#f43f5e',
                         textDecorationThickness: '2px',
                       }}
                     >
@@ -331,8 +382,8 @@ const FlamesGame = ({ theme }) => {
                 </div>
               </div>
 
-              <div style={{ border: '1px solid #f8e4e4', borderRadius: '0.9rem', padding: '0.8rem' }}>
-                <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.1em', color: '#9ca3af', marginBottom: '0.4rem' }}>ELIMINATION BOARD</div>
+              <div style={{ border: `1px solid ${theme?.glassBorder || 'rgba(255,255,255,0.1)'}`, borderRadius: '0.9rem', padding: '0.9rem', background: 'rgba(255,255,255,0.02)' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.1em', color: '#a1a1aa', marginBottom: '0.45rem' }}>ELIMINATION BOARD</div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
                   {board.map((item) => {
                     const gone = eliminated.includes(item);
@@ -347,13 +398,13 @@ const FlamesGame = ({ theme }) => {
                           width: '34px',
                           height: '34px',
                           borderRadius: '999px',
-                          border: `1px solid ${gone ? '#e5e7eb' : meta.tone}`,
-                          color: gone ? '#9ca3af' : meta.tone,
+                          border: `1px solid ${gone ? 'rgba(255,255,255,0.15)' : meta.tone}`,
+                          color: gone ? '#71717a' : meta.tone,
                           textDecoration: gone ? 'line-through' : 'none',
                           display: 'grid',
                           placeItems: 'center',
-                          fontWeight: 900,
-                          background: hot ? `${meta.tone}22` : '#fff',
+                          fontWeight: 800,
+                          background: hot ? `${meta.tone}22` : 'rgba(255,255,255,0.04)',
                         }}
                       >
                         {item}
@@ -372,22 +423,28 @@ const FlamesGame = ({ theme }) => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
-                style={{ marginTop: '0.9rem', padding: '1rem', borderRadius: '0.9rem', background: '#fff1f2', border: '1px solid #fecdd3' }}
+                style={{
+                  marginTop: '0.95rem',
+                  padding: '1.15rem',
+                  borderRadius: '0.95rem',
+                  background: 'rgba(244, 114, 182, 0.1)',
+                  border: '1px solid rgba(244, 114, 182, 0.28)'
+                }}
               >
-                <div style={{ fontSize: '0.75rem', letterSpacing: '0.1em', fontWeight: 800, color: '#9f1239' }}>FINAL RESULT</div>
-                <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#be123c' }}>
+                <div style={{ fontSize: '0.72rem', letterSpacing: '0.12em', fontWeight: 700, color: '#f9a8d4' }}>FINAL RESULT</div>
+                <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#fafafa', marginTop: '0.15rem' }}>
                   {result.key} - {result.label}
                 </div>
                 <div
                   data-capture-exclude="true"
-                  style={{ marginTop: '0.75rem', display: 'flex', flexWrap: 'wrap', flexDirection: isMobile ? 'column' : 'row', gap: '0.55rem' }}
+                  style={{ marginTop: '0.85rem', display: 'flex', flexWrap: 'wrap', flexDirection: isMobile ? 'column' : 'row', gap: '0.55rem' }}
                 >
                   <button
                     type="button"
                     aria-label="Share FLAMES result to WhatsApp"
                     onClick={handleWhatsAppShare}
                     disabled={shareBusy}
-                    style={{ padding: '0.5rem 0.8rem', borderRadius: '0.55rem', border: 'none', background: '#22c55e', color: '#fff', fontWeight: 700, cursor: 'pointer', width: isMobile ? '100%' : 'auto', opacity: shareBusy ? 0.8 : 1 }}
+                    style={{ padding: '0.55rem 0.9rem', borderRadius: '0.6rem', border: 'none', background: '#10b981', color: '#fff', fontWeight: 600, cursor: 'pointer', width: isMobile ? '100%' : 'auto', opacity: shareBusy ? 0.8 : 1 }}
                   >
                     Share to WhatsApp
                   </button>
@@ -396,7 +453,7 @@ const FlamesGame = ({ theme }) => {
                     aria-label="Open native share for FLAMES result"
                     onClick={handleNativeShare}
                     disabled={shareBusy}
-                    style={{ padding: '0.5rem 0.8rem', borderRadius: '0.55rem', border: 'none', background: '#2563eb', color: '#fff', fontWeight: 700, cursor: 'pointer', width: isMobile ? '100%' : 'auto', opacity: shareBusy ? 0.8 : 1 }}
+                    style={{ padding: '0.55rem 0.9rem', borderRadius: '0.6rem', border: 'none', background: '#6366f1', color: '#fff', fontWeight: 600, cursor: 'pointer', width: isMobile ? '100%' : 'auto', opacity: shareBusy ? 0.8 : 1 }}
                   >
                     Share
                   </button>
@@ -405,7 +462,7 @@ const FlamesGame = ({ theme }) => {
                     aria-label="Download FLAMES result image"
                     onClick={handleDownload}
                     disabled={shareBusy}
-                    style={{ padding: '0.5rem 0.8rem', borderRadius: '0.55rem', border: '1px solid #fda4af', background: '#fff', color: '#9f1239', fontWeight: 700, cursor: 'pointer', width: isMobile ? '100%' : 'auto', opacity: shareBusy ? 0.8 : 1 }}
+                    style={{ padding: '0.55rem 0.9rem', borderRadius: '0.6rem', border: '1px solid rgba(255,255,255,0.18)', background: 'rgba(255,255,255,0.08)', color: '#fafafa', fontWeight: 600, cursor: 'pointer', width: isMobile ? '100%' : 'auto', opacity: shareBusy ? 0.8 : 1 }}
                   >
                     Download Image
                   </button>
@@ -414,13 +471,13 @@ const FlamesGame = ({ theme }) => {
                     aria-label="Reset and start a new FLAMES game"
                     onClick={resetGameState}
                     disabled={running}
-                    style={{ padding: '0.5rem 0.8rem', borderRadius: '0.55rem', border: '1px solid #d1d5db', background: '#fff', color: '#334155', fontWeight: 700, cursor: 'pointer', width: isMobile ? '100%' : 'auto' }}
+                    style={{ padding: '0.55rem 0.9rem', borderRadius: '0.6rem', border: '1px solid rgba(255,255,255,0.15)', background: 'transparent', color: '#a1a1aa', fontWeight: 600, cursor: 'pointer', width: isMobile ? '100%' : 'auto' }}
                   >
                     Reset
                   </button>
                 </div>
                 {shareHint && (
-                  <div role="status" style={{ marginTop: '0.55rem', color: '#7f1d1d', fontWeight: 600, fontSize: '0.9rem' }}>
+                  <div role="status" style={{ marginTop: '0.6rem', color: '#fda4af', fontWeight: 500, fontSize: '0.85rem' }}>
                     {shareHint}
                   </div>
                 )}
